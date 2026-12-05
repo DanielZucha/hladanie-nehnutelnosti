@@ -68,7 +68,7 @@ def _building_type(desc: str) -> str:
 
 
 def email_listings_to_records(email_listings: list[dict]) -> list[PropertyRecord]:
-    """Convert parsed card items to PropertyRecords; locate.py adds GPS and train distance."""
+    """Convert parsed card items to PropertyRecords (no GPS: the Prague rule is a text match)."""
     now, today = datetime.now().isoformat(), date.today().isoformat()
     records = []
     for item in email_listings:

@@ -6,14 +6,14 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Optional
 
+import pandas as pd
 import requests
 
 from src.config import AppConfig, load_config
 from src.drive_sync import download_csv, ensure_remote_folder, upload_csv
 from src.gmail_client import fetch_new_alerts, label_processed, send_html_email
-from src.locate import locate_records
 from src.parsers import ceskereality, idnes, sreality
-from src.region_filter import filter_records
+from src.region_filter import filter_master, filter_records
 from src.reporter import generate_report_html, generate_scatter_plot
 from src.scorer import identify_categorized_picks, score_dataframe
 from src.storage import PropertyRecord, deduplicate_and_merge, read_master, write_master
@@ -46,8 +46,13 @@ def _merge(
     logger.info("%s: %d new, %d updated, %d total", label, new_count, updated_count, len(merged))
 
 
+def _read_rule_passing(config: AppConfig) -> pd.DataFrame:
+    """Master rows that pass today's rules; old corridor/house rows drop out here."""
+    return filter_master(read_master(config.data.master_csv), config.search)
+
+
 def run_parse(config_path: str = "config.yaml") -> None:
-    """Fetch iDNES/ceskereality alert emails, enrich iDNES from detail pages, locate, merge."""
+    """Fetch iDNES/ceskereality alert emails, enrich iDNES from detail pages, merge."""
     config = load_config(config_path)
     emails = fetch_new_alerts(
         config.email.address, config.email.app_password, config.email.alert_senders,
@@ -76,7 +81,7 @@ def run_parse(config_path: str = "config.yaml") -> None:
             processed.append(em["uid"])
 
     # Label only after a successful merge, so a failed run retries the same alerts.
-    _merge(config, locate_records(records), "Email alerts", log_drops=True)
+    _merge(config, records, "Email alerts", log_drops=True)
     label_processed(config.email.address, config.email.app_password, processed)
 
 
@@ -84,13 +89,13 @@ def run_scrape(config_path: str = "config.yaml") -> None:
     """Fetch the full filtered sreality inventory and merge; first-seen date marks new listings."""
     config = load_config(config_path)
     records = sreality.scrape_listings(_session(config), config.search)
-    _merge(config, locate_records(records), "sreality")  # station snapshot backs up missing poi_train_distance
+    _merge(config, records, "sreality")
 
 
 def run_score(config_path: str = "config.yaml") -> None:
-    """Re-score the master CSV."""
+    """Re-score the master CSV; rows failing today's rules are purged."""
     config = load_config(config_path)
-    df = read_master(config.data.master_csv)
+    df = _read_rule_passing(config)
     if df.empty:
         logger.info("Master CSV is empty. Nothing to score.")
         return
@@ -127,7 +132,7 @@ def report_since(last_report: Optional[str], today: date) -> str:
 def run_report(config_path: str = "config.yaml") -> None:
     """Score, pick and email the report for listings first seen since the last sent report."""
     config = load_config(config_path)
-    df = read_master(config.data.master_csv)
+    df = _read_rule_passing(config)
     if df.empty:
         logger.info("Master CSV is empty. No report to send.")
         return
