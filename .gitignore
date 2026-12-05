@@ -25,3 +25,9 @@ venv/
 
 # OS
 .DS_Store
+
+# Local scratch (alert fixtures hold the inbox address; public repo)
+tests/fixtures/
+.coverage
+data/shortlist.csv
+data/market_analysis.*
