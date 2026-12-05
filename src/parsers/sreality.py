@@ -1,7 +1,7 @@
 """Sreality.cz v1 search API client (the v2 /estates API returns 404 since mid-2026).
 
-robots.txt disallows bots; we keep volume low (one filtered query per type, ~10
-requests per run) and raise SrealityBlockedError on any non-JSON answer so a
+robots.txt disallows bots; we keep volume low (one filtered apartment query, a
+few pages per run) and raise SrealityBlockedError on any non-JSON answer so a
 block shows up as a failed GitHub run instead of an empty report.
 """
 
@@ -21,7 +21,6 @@ logger = logging.getLogger(__name__)
 SREALITY_API_BASE = "https://www.sreality.cz/api/v1"
 SREALITY_WEB_BASE = "https://www.sreality.cz"
 
-_MAIN_CB = {"apartment": 1, "house": 2}
 _MAIN_SEO = {1: "byt", 2: "dum"}
 _HOUSE_SUB_SEO = {37: "rodinny", 39: "vila", 54: "vicegeneracni"}
 
@@ -30,14 +29,13 @@ class SrealityBlockedError(RuntimeError):
     """Sreality answered with an error status or non-JSON (block, captcha, API change)."""
 
 
-def search_params(cfg: SearchConfig, property_type: str) -> dict:
-    """Server-side filter params for one property type."""
+def search_params(cfg: SearchConfig) -> dict:
+    """Server-side filter params: apartments for sale in Praha."""
     return {
         "category_type_cb": 1,  # sale
-        "category_main_cb": _MAIN_CB[property_type],
-        "category_sub_cb": cfg.apartment_sub_cbs if property_type == "apartment" else cfg.house_sub_cbs,
+        "category_main_cb": 1,  # apartment
+        "category_sub_cb": cfg.apartment_sub_cbs,
         "locality_region_id": cfg.sreality_region_id,
-        "locality_district_id": cfg.sreality_district_ids,
         "building_type": cfg.building_types,
         "price_from": cfg.price_min_czk,
         "price_to": cfg.price_max_czk,
@@ -135,17 +133,16 @@ def scrape_listings(
     cfg: SearchConfig,
     delay_range: tuple[float, float] = (1.0, 2.0),
 ) -> list[PropertyRecord]:
-    """Fetch the full filtered inventory (apartments + houses), deduplicated by hash_id."""
+    """Fetch the full filtered apartment inventory, deduplicated by hash_id."""
+    estates = fetch_all(session, search_params(cfg), delay_range=delay_range)
+    logger.info("sreality apartment: %d listings", len(estates))
+    if not estates:
+        raise SrealityBlockedError("0 apartments in Praha: filter params likely broken")
     seen: set = set()
     records: list[PropertyRecord] = []
-    for ptype in ("apartment", "house"):
-        estates = fetch_all(session, search_params(cfg, ptype), delay_range=delay_range)
-        logger.info("sreality %s: %d listings", ptype, len(estates))
-        if ptype == "apartment" and not estates:
-            raise SrealityBlockedError("0 apartments in Praha: filter params likely broken")
-        for est in estates:
-            if est.get("hash_id") in seen:
-                continue
-            seen.add(est.get("hash_id"))
-            records.append(estate_to_record(est))
+    for est in estates:
+        if est.get("hash_id") in seen:
+            continue
+        seen.add(est.get("hash_id"))
+        records.append(estate_to_record(est))
     return records

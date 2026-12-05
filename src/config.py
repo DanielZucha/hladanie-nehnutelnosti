@@ -19,9 +19,7 @@ class EmailConfig(BaseModel):
 
 class SearchConfig(BaseModel):
     sreality_region_id: int = 10  # Praha
-    sreality_district_ids: str = "56"  # Praha-východ
     apartment_sub_cbs: str = "6,7,8,9,10,11,12"  # 3+kk .. 6+
-    house_sub_cbs: str = "37,39,54"  # rodinný, vila, vícegenerační
     building_types: str = "1,2,3,4,6,7,8"  # all except 5 = panelová
     price_min_czk: int = 9_000_000
     price_max_czk: int = 13_500_000
