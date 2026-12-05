@@ -191,7 +191,7 @@ def generate_report_html(
 
 _CZ_WEIGHTS = {
     "price_attractiveness": "cenovou výhodnost",
-    "transit": "dopravní dostupnost do Prahy",
+    "transit": "dopravní dostupnost",
     "room_count": "počet pokojů",
     "property_type": "typ nemovitosti",
 }
@@ -225,23 +225,6 @@ def _generate_comment(row: pd.Series) -> str:
         else:
             over = (price_val - 12_000_000) / 1_000_000
             parts.append(f"{over:.1f}M nad limitem")
-    except (ValueError, TypeError):
-        pass
-
-    try:
-        train_km = float(row.get("distance_to_train_km"))
-        if train_km > 0:
-            parts.append(f"vlak {train_km:.1f} km")
-    except (ValueError, TypeError):
-        pass
-
-    if str(row.get("property_type", "")) == "house":
-        parts.append("rodinný dům")
-
-    transit = row.get("transit_dim")
-    try:
-        if float(transit) >= 100:
-            parts.append("výborná doprava")
     except (ValueError, TypeError):
         pass
 

@@ -29,9 +29,6 @@ class SearchConfig(BaseModel):
 
 class TransitConfig(BaseModel):
     prague_score: int = 100
-    train_within_3km: int = 100
-    train_within_6km: int = 50
-    no_train: int = 0
 
 
 class ScoringConfig(BaseModel):
@@ -43,7 +40,6 @@ class ScoringConfig(BaseModel):
     }
     price_cap_czk: int = 12_000_000
     price_penalty_per_million_over: int = 10
-    house_premium_tolerance: float = 0.25
     room_scores: dict[str, int] = {}
     type_scores: dict[str, int] = {}
     transit: TransitConfig = TransitConfig()
