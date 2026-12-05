@@ -93,3 +93,11 @@ class TestReadRulePassing:
         monkeypatch.setattr(pipeline, "load_config", lambda path: cfg)
         pipeline.run_score()
         assert list(read_master(cfg.data.master_csv)["property_id"]) == ["ok"]
+
+    def test_run_score_purges_when_all_rows_fail(self, tmp_path, monkeypatch):
+        from src import pipeline
+        from src.storage import read_master
+        cfg = _master(tmp_path, [_HOUSE])
+        monkeypatch.setattr(pipeline, "load_config", lambda path: cfg)
+        pipeline.run_score()
+        assert read_master(cfg.data.master_csv).empty

@@ -97,7 +97,9 @@ def run_score(config_path: str = "config.yaml") -> None:
     config = load_config(config_path)
     df = _read_rule_passing(config)
     if df.empty:
-        logger.info("Master CSV is empty. Nothing to score.")
+        logger.info("No master rows pass the rules. Nothing to score.")
+        if Path(config.data.master_csv).exists():  # never create a master from nothing
+            write_master(df, config.data.master_csv)
         return
     write_master(score_dataframe(df, config.scoring), config.data.master_csv)
 
