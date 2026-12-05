@@ -72,19 +72,14 @@ class TestEstateToRecord:
 
 class TestSearchParams:
     def test_apartment_params(self):
-        p = sreality.search_params(CFG, "apartment")
+        p = sreality.search_params(CFG)
         assert p["category_main_cb"] == 1
         assert p["category_sub_cb"] == CFG.apartment_sub_cbs
         assert p["building_type"] == CFG.building_types
-        assert p["price_from"] == 6_000_000 and p["price_to"] == 14_000_000
+        assert p["price_from"] == CFG.price_min_czk and p["price_to"] == CFG.price_max_czk
         assert p["usable_area_from"] == 79
         assert p["locality_region_id"] == 10
-        assert p["locality_district_id"] == "56"
-
-    def test_house_params(self):
-        p = sreality.search_params(CFG, "house")
-        assert p["category_main_cb"] == 2
-        assert p["category_sub_cb"] == CFG.house_sub_cbs
+        assert "locality_district_id" not in p
 
 
 class TestFetch:
@@ -113,10 +108,14 @@ class TestFetch:
             sreality.fetch_all(requests.Session(), {}, delay_range=(0, 0))
 
     @responses.activate
-    def test_scrape_dedups_across_queries(self):
-        body = {"pagination": {"total": 1}, "results": [_estate()]}
-        responses.get(SEARCH_URL, json=body)
-        responses.get(SEARCH_URL, json=body)
+    def test_scrape_one_request(self):
+        responses.get(SEARCH_URL, json={"pagination": {"total": 1}, "results": [_estate()]})
+        sreality.scrape_listings(requests.Session(), CFG, delay_range=(0, 0))
+        assert len(responses.calls) == 1
+
+    @responses.activate
+    def test_scrape_dedups_within_page(self):
+        responses.get(SEARCH_URL, json={"pagination": {"total": 2}, "results": [_estate(), _estate()]})
         recs = sreality.scrape_listings(requests.Session(), CFG, delay_range=(0, 0))
         assert len(recs) == 1
 

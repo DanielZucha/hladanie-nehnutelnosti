@@ -2,9 +2,9 @@
 
 Scoring dimensions:
 - Price attractiveness: inverse price/sqm + absolute cap penalty
-- Transit: Prague=100, else by train proximity
+- Transit: constant (every listing is in Prague)
 - Room count: 4+ preferred
-- Property type: house > apt with garden > apt without
+- Property type: apt with garden > apt without
 
 Null handling: if a dimension is null, redistribute its weight proportionally.
 """
@@ -16,7 +16,6 @@ import numpy as np
 import pandas as pd
 
 from src.config import ScoringConfig
-from src.region_filter import is_prague
 
 logger = logging.getLogger(__name__)
 
@@ -24,7 +23,6 @@ logger = logging.getLogger(__name__)
 def score_price_attractiveness(
     price_total: Optional[int],
     price_per_sqm: Optional[float],
-    property_type: str,
     all_prices_per_sqm: pd.Series,
     config: ScoringConfig,
 ) -> Optional[float]:
@@ -33,9 +31,6 @@ def score_price_attractiveness(
     Two components:
     1. Inverse price/sqm relative to dataset (lower = better)
     2. Absolute cap penalty: -10 per 1M above 12M CZK
-
-    Houses get a tolerance: their effective price is reduced by
-    house_premium_tolerance (25%) before comparison.
     """
     if price_total is None:
         return None
@@ -43,14 +38,6 @@ def score_price_attractiveness(
     # "Price on request" (sreality uses price=1 as placeholder)
     if price_total <= 1 or price_per_sqm is None:
         return 50.0
-
-    effective_price_per_sqm = price_per_sqm
-    effective_price_total = price_total
-
-    # Houses: reduce effective price for scoring (we accept 25% premium)
-    if property_type == "house":
-        effective_price_per_sqm *= (1 - config.house_premium_tolerance)
-        effective_price_total = int(effective_price_total * (1 - config.house_premium_tolerance))
 
     # Min-max inverse normalize price/sqm
     valid = all_prices_per_sqm.dropna()
@@ -63,14 +50,14 @@ def score_price_attractiveness(
         if max_p == min_p:
             relative_score = 50.0
         else:
-            relative_score = (1 - (effective_price_per_sqm - min_p) / (max_p - min_p)) * 100
+            relative_score = (1 - (price_per_sqm - min_p) / (max_p - min_p)) * 100
             relative_score = max(0.0, min(100.0, relative_score))
 
     # Absolute cap penalty
     cap = config.price_cap_czk
     penalty_rate = config.price_penalty_per_million_over
-    if effective_price_total > cap:
-        over = effective_price_total - cap
+    if price_total > cap:
+        over = price_total - cap
         millions_over = over / 1_000_000
         penalty = millions_over * penalty_rate
         relative_score = max(0.0, relative_score - penalty)
@@ -85,14 +72,8 @@ def score_room_count(size_category: str, config: ScoringConfig) -> Optional[floa
     return float(config.room_scores.get(size_category, 50))
 
 
-def score_property_type(
-    property_type: str,
-    garden_present: Optional[bool],
-    config: ScoringConfig,
-) -> float:
-    """Score property type: house > apartment with garden > apartment without."""
-    if property_type == "house":
-        return float(config.type_scores.get("house_any", 100))
+def score_property_type(garden_present: Optional[bool], config: ScoringConfig) -> float:
+    """Score apartment type: with garden > without."""
     if garden_present:
         return float(config.type_scores.get("apartment_with_garden", 70))
     return float(config.type_scores.get("apartment_without_garden", 40))
@@ -125,19 +106,6 @@ def compute_composite_score(
     return round(score, 1)
 
 
-def _transit_score(location: str, district: str, dist_km, config: ScoringConfig) -> Optional[float]:
-    """Prague scores full; elsewhere by straight-line distance to the nearest station."""
-    if is_prague(location, district):
-        return float(config.transit.prague_score)
-    if dist_km is None or pd.isna(dist_km):
-        return None
-    if dist_km <= 3.0:
-        return float(config.transit.train_within_3km)
-    if dist_km <= 6.0:
-        return float(config.transit.train_within_6km)
-    return float(config.transit.no_train)
-
-
 def score_dataframe(df: pd.DataFrame, config: ScoringConfig) -> pd.DataFrame:
     """Score all properties in the DataFrame.
 
@@ -147,7 +115,7 @@ def score_dataframe(df: pd.DataFrame, config: ScoringConfig) -> pd.DataFrame:
     df = df.copy()
 
     # Convert numeric columns
-    for col in ["price_total", "price_per_sqm", "size_sqm", "distance_to_train_km"]:
+    for col in ["price_total", "price_per_sqm", "size_sqm"]:
         df[col] = pd.to_numeric(df[col], errors="coerce")
 
     df["garden_present"] = df["garden_present"].map(
@@ -161,23 +129,15 @@ def score_dataframe(df: pd.DataFrame, config: ScoringConfig) -> pd.DataFrame:
         price_s = score_price_attractiveness(
             price_total=row["price_total"] if pd.notna(row["price_total"]) else None,
             price_per_sqm=row["price_per_sqm"] if pd.notna(row["price_per_sqm"]) else None,
-            property_type=str(row.get("property_type", "")),
             all_prices_per_sqm=all_prices_per_sqm,
             config=config,
         )
 
-        transit_s = _transit_score(
-            str(row.get("location", "")), str(row.get("district", "")),
-            row.get("distance_to_train_km"), config,
-        )
+        transit_s = float(config.transit.prague_score)  # every listing is in Prague
 
         room_s = score_room_count(str(row.get("size_category", "")), config)
 
-        type_s = score_property_type(
-            str(row.get("property_type", "")),
-            row.get("garden_present"),
-            config,
-        )
+        type_s = score_property_type(row.get("garden_present"), config)
 
         dims = {
             "price_attractiveness": price_s,

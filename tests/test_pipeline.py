@@ -53,3 +53,51 @@ class TestReportSince:
     def test_future_state_falls_back(self):
         from src.pipeline import report_since
         assert report_since("2027-01-01", date(2026, 12, 4)) == "2026-12-01"
+
+
+def _master(tmp_path, rows: list[dict]):
+    """Write a master CSV with the given rows; return an AppConfig pointing at it."""
+    import pandas as pd
+    from src.config import AppConfig, DataConfig
+    from src.storage import SCHEMA_COLUMNS, write_master
+    base = {c: "" for c in SCHEMA_COLUMNS}
+    base.update(property_type="apartment", size_category="3+kk", size_sqm="85",
+                price_total="10000000", price_per_sqm="117647", location="Praha 8", district="Praha 8")
+    path = tmp_path / "master.csv"
+    write_master(pd.DataFrame([{**base, **r} for r in rows], columns=SCHEMA_COLUMNS), path)
+    return AppConfig(data=DataConfig(master_csv=str(path)))
+
+
+_HOUSE = {"property_id": "h", "property_type": "house", "size_category": "", "location": "Úvaly", "district": "Praha-východ"}
+
+
+class TestReadRulePassing:
+    def test_missing_file(self, tmp_path):
+        from src.config import AppConfig, DataConfig
+        from src.pipeline import _read_rule_passing
+        assert _read_rule_passing(AppConfig(data=DataConfig(master_csv=str(tmp_path / "no.csv")))).empty
+
+    def test_drops_old_rows(self, tmp_path):
+        from src.pipeline import _read_rule_passing
+        cfg = _master(tmp_path, [_HOUSE, {"property_id": "low", "price_total": "8500000"}, {"property_id": "ok"}])
+        assert list(_read_rule_passing(cfg)["property_id"]) == ["ok"]
+
+    def test_one_row(self, tmp_path):
+        from src.pipeline import _read_rule_passing
+        assert len(_read_rule_passing(_master(tmp_path, [{"property_id": "ok"}]))) == 1
+
+    def test_run_score_purges_master(self, tmp_path, monkeypatch):
+        from src import pipeline
+        from src.storage import read_master
+        cfg = _master(tmp_path, [_HOUSE, {"property_id": "ok"}])
+        monkeypatch.setattr(pipeline, "load_config", lambda path: cfg)
+        pipeline.run_score()
+        assert list(read_master(cfg.data.master_csv)["property_id"]) == ["ok"]
+
+    def test_run_score_purges_when_all_rows_fail(self, tmp_path, monkeypatch):
+        from src import pipeline
+        from src.storage import read_master
+        cfg = _master(tmp_path, [_HOUSE])
+        monkeypatch.setattr(pipeline, "load_config", lambda path: cfg)
+        pipeline.run_score()
+        assert read_master(cfg.data.master_csv).empty

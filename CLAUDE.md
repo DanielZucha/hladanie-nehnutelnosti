@@ -1,12 +1,13 @@
 # Home Search -- Prague Property Monitor
 
 ## Overview
-Autonomous property monitoring pipeline for Prague + the Praha-východ belt up to
-Úvaly/Nehvizdy (on the way to Pardubice). Two sources: sreality v1 search API
-(full filtered inventory daily) and iDNES "hlídací pes" emails to the throwaway
-inbox (secret `EMAIL_ADDRESS`). Hard rules in `config.yaml` `search:`: 79+ m2,
-apartment or house, 3+kk+, 6-14M CZK, not panel, train <= 4 km outside Prague,
-Škvorec excluded by name (`exclude_towns`: bus-only to a train in practice).
+Autonomous property monitoring pipeline for Prague city only (since 2026-12-05;
+the Praha-východ corridor is dropped for good). Sources: sreality v1 search API
+(full filtered inventory daily) and iDNES/ceskereality alert emails to the throwaway
+inbox (secret `EMAIL_ADDRESS`). Hard rules in `config.yaml` `search:`: apartment,
+79+ m2, 3+kk+, 9.0-13.5M CZK, not panel, Prague by text match (`is_prague`: "Praha"
+in location/district; a Prague listing without it is dropped, accepted). Score and
+report re-apply the rules and purge failing rows from the master CSV.
 Scores listings, syncs CSV to Google Drive, and emails Czech-language reports.
 
 ## Tech Stack
@@ -18,7 +19,7 @@ Scores listings, syncs CSV to Google Drive, and emails Czech-language reports.
 
 ## Data Sources
 - **sreality.cz**: `/api/v1/estates/search` with server-side filters (v2 is 404 since 2026). robots.txt disallows bots: keep volume low.
-- **reality.idnes.cz**: "hlídací pes" alerts; edit via the "přehled všech psů" link in an alert email (no login). Detail page -> wall type/area; Nominatim -> GPS; `src/stations.json` -> train distance
+- **reality.idnes.cz**: "hlídací pes" alerts; edit via the "přehled všech psů" link in an alert email (no login). Detail page -> wall type/area
 - **ceskereality.cz**: "Realitní hlídač" alerts, parsed from the email card only (detail pages are behind a bot wall): no price, so price-on-request rules apply; Daniel opens the shortlisted ones by hand (decided 2026-11-25: no bot-wall bypass, no cross-portal enrichment)
 - Alert emails are tracked by the Gmail label `processed`, not the read flag; open them freely
 
@@ -26,11 +27,9 @@ Scores listings, syncs CSV to Google Drive, and emails Czech-language reports.
 | Dimension | Weight | Notes |
 |-----------|--------|-------|
 | Price attractiveness | 45% | Inverse price/sqm + penalty per 1M above 12M CZK |
-| Transit | 25% | Prague=100, else station <3km=100, <=4km=50 |
+| Transit | 25% | Constant 100 (all Prague); kept as a fixed offset |
 | Room count | 15% | 4+=100, 3+1=70, 3+kk=60 |
-| Property type | 15% | House=100, apt w/ garden=70, apt w/o=40 |
-
-House premium tolerance: 25% (effective price reduced before scoring).
+| Property type | 15% | Apt w/ garden=70, apt w/o=40 |
 
 ## Report Categories (Tue + Fri)
 Listings first seen after the last sent report. The send date lives in Drive `last_report.txt`
@@ -44,7 +43,8 @@ Listings first seen after the last sent report. The send date lives in Drive `la
 - [x] iDNES watchers (4) updated to the new rules (2026-11-25)
 - [ ] Verify Fri 27 Nov report shows only listings first seen 26-27 Nov
 - [ ] Check run logs for a real iDNES alert parsing to > 0 listings
-- [ ] Narrow the ceskereality watcher: it sends Beroun flats and building plots
+- [ ] Verify first report after 2026-12-05: no house, no non-Prague, no price outside 9-13.5M
+- [ ] Narrow or cancel iDNES/ceskereality watchers to Prague apartments 9-13.5M (code drops the rest anyway)
 
 ## Key Files
 | File | Purpose |
@@ -53,9 +53,7 @@ Listings first seen after the last sent report. The send date lives in Drive `la
 | `src/pipeline.py` | Entry points: daily, report-all, parse, scrape, score |
 | `src/parsers/sreality.py` | Sreality v1 search API client |
 | `src/parsers/idnes.py` | iDNES email + detail page parser |
-| `src/region_filter.py` | Hard rules for every source (region, train, size, price, walls) |
-| `src/locate.py` | Geocode + train distance for email listings |
-| `src/transit.py` + `src/stations.json` | Offline nearest-station lookup (OSM snapshot) |
+| `src/region_filter.py` | Hard rules for every source + `filter_master` re-filter of stored rows |
 | `src/scorer.py` | Weighted scoring + categorized picks |
 | `src/reporter.py` | Czech HTML report + scatter plot |
 | `src/market_analysis.py` | One-time peer-group z-score analysis (not in daily flow; still reads removed greenery columns) |
@@ -90,3 +88,8 @@ Listings first seen after the last sent report. The send date lives in Drive `la
 - New master_v2.csv (old master.csv left on Drive); 510 listings after first runs (~420 Praha, ~90 corridor)
 - Keepalive: third-party action blocked -> direct API call; reports now "since last sent report"
 - PRs 1-3 merged; test report sent 25 Nov
+
+### 2026-12-05: Prague only
+- Area narrowed to Prague city, apartments, 9.0-13.5M; corridor, train rule, houses, geocoding and station snapshot removed
+- sreality: one apartment query, region 10 only (253 listings, 0 region drops)
+- Master purged 595 -> 301 rows (152 houses, 121 price, 21 region); backup `master_v2_pre_prague.csv` on Drive

@@ -1,10 +1,11 @@
-"""Tests for the hard listing rules (region corridor, train, size, price, walls)."""
+"""Tests for the hard listing rules (Prague, apartment, size, price, walls)."""
 
+import pandas as pd
 import pytest
 
 from src.config import SearchConfig
-from src.region_filter import filter_records, is_prague, passes_rules
-from src.storage import PropertyRecord
+from src.region_filter import filter_master, filter_records, is_prague, passes_rules
+from src.storage import SCHEMA_COLUMNS, PropertyRecord
 
 CFG = SearchConfig()
 
@@ -21,7 +22,7 @@ def _rec(**kw) -> PropertyRecord:
 
 
 def _uvaly(**kw) -> PropertyRecord:
-    """Valid Úvaly house near the station; override fields per test."""
+    """Úvaly house near the station: passed the old corridor rule, fails now."""
     base = dict(
         property_type="house", size_category="", location="Smrková, Úvaly",
         district="Praha-východ", lat=50.074, lon=14.73, distance_to_train_km=1.2,
@@ -51,45 +52,17 @@ class TestIsPrague:
 
 class TestRegion:
     def test_prague_passes_without_gps(self):
-        assert passes_rules(_rec(), CFG)
+        assert passes_rules(_rec(lat=None, lon=None), CFG)
 
-    def test_uvaly_passes(self):
-        assert passes_rules(_uvaly(), CFG)
+    def test_corridor_with_station_fails(self):
+        assert not passes_rules(_uvaly(), CFG)
 
-    def test_nehvizdy_at_3_8_km_passes(self):
-        assert passes_rules(_uvaly(lat=50.130, lon=14.730, distance_to_train_km=3.8), CFG)
+    def test_corridor_apartment_fails(self):
+        assert not passes_rules(_uvaly(property_type="apartment", size_category="3+kk"), CFG)
 
-    def test_train_too_far_fails(self):
-        assert not passes_rules(_uvaly(distance_to_train_km=4.5), CFG)
-
-    def test_train_unknown_fails(self):
-        assert not passes_rules(_uvaly(distance_to_train_km=None), CFG)
-
-    def test_missing_coordinates_fail(self):
-        assert not passes_rules(_uvaly(lat=None, lon=None), CFG)
-
-    @pytest.mark.parametrize("lat,lon", [
-        (50.030, 15.200),  # Kolín
-        (49.990, 14.650),  # Říčany
-        (50.190, 14.660),  # Brandýs nad Labem
-        (50.074, 14.860),  # Český Brod
-    ])
-    def test_outside_corridor_fails(self, lat, lon):
-        assert not passes_rules(_uvaly(lat=lat, lon=lon), CFG)
-
-
-class TestExcludedTowns:
-    def test_skvorec_fails(self):
-        assert not passes_rules(_uvaly(location="Na Výsluní, Škvorec", lat=50.047, distance_to_train_km=3.0), CFG)
-
-    def test_skvorec_part_fails(self):
-        assert not passes_rules(_uvaly(location="Třebohostice, Škvorec, okres Praha-východ"), CFG)
-
-    def test_case_insensitive(self):
-        assert not passes_rules(_uvaly(location="ŠKVOREC"), CFG)
-
-    def test_other_town_passes(self):
-        assert passes_rules(_uvaly(location="Smrková, Úvaly"), CFG)
+    def test_text_without_praha_fails(self):
+        # Accepted loss: a Prague listing whose text lacks "Praha" is dropped.
+        assert not passes_rules(_rec(location="Újezd nad Lesy", district=""), CFG)
 
 
 class TestListingRules:
@@ -107,12 +80,16 @@ class TestListingRules:
     def test_disposition_passes(self, cat):
         assert passes_rules(_rec(size_category=cat), CFG)
 
-    def test_house_without_disposition_passes(self):
-        assert passes_rules(_uvaly(size_category=""), CFG)
+    def test_house_fails(self):
+        assert not passes_rules(_rec(property_type="house", size_category=""), CFG)
 
-    @pytest.mark.parametrize("price", [5_999_999, 14_000_001, 10**12])
+    @pytest.mark.parametrize("price", [8_999_999, 13_500_001, 10**12])
     def test_price_out_of_range_fails(self, price):
         assert not passes_rules(_rec(price_total=price), CFG)
+
+    @pytest.mark.parametrize("price", [9_000_000, 13_500_000])
+    def test_price_bounds_pass(self, price):
+        assert passes_rules(_rec(price_total=price), CFG)
 
     def test_price_on_request_passes(self):
         assert passes_rules(_rec(price_total=None), CFG)
@@ -138,27 +115,69 @@ class TestFilterRecords:
 
 
 class TestDropDiagnostics:
-    def test_missing_coordinates_has_own_reason(self, caplog):
+    def test_non_prague_is_region(self, caplog):
         caplog.set_level("INFO")
-        filter_records([_uvaly(lat=None, lon=None)], CFG)
-        assert "'no_coords': 1" in caplog.text
-
-    def test_outside_box_is_region(self, caplog):
-        caplog.set_level("INFO")
-        filter_records([_uvaly(location="Beroun", lat=49.96, lon=14.07)], CFG)
+        filter_records([_rec(location="Beroun", district="Beroun")], CFG)
         assert "'region': 1" in caplog.text
 
-    def test_log_drops_names_location_and_coords(self, caplog):
+    def test_log_drops_names_location(self, caplog):
         caplog.set_level("INFO")
-        filter_records([_uvaly(location="Beroun", lat=49.96, lon=14.07)], CFG, log_drops=True)
-        assert "Dropped region: Beroun (49.96, 14.07)" in caplog.text
+        filter_records([_rec(location="Beroun", district="Beroun")], CFG, log_drops=True)
+        assert "Dropped region: Beroun" in caplog.text
 
     def test_no_per_record_log_by_default(self, caplog):
         caplog.set_level("INFO")
-        filter_records([_uvaly(location="Beroun", lat=49.96, lon=14.07)], CFG)
+        filter_records([_rec(location="Beroun", district="Beroun")], CFG)
         assert "Dropped region" not in caplog.text
 
     def test_empty_input(self, caplog):
         caplog.set_level("INFO")
         assert filter_records([], CFG, log_drops=True) == []
         assert caplog.text == ""
+
+
+def _row(**kw) -> dict:
+    """Master CSV row as read_master gives it (all strings); valid Prague apartment."""
+    base = {c: "" for c in SCHEMA_COLUMNS}
+    base.update(
+        url="u", property_type="apartment", size_category="3+kk", size_sqm="85.0",
+        price_total="10000000", location="Vítkova, Praha 8 - Karlín", district="Praha 8",
+        building_type="cihlová",
+    )
+    base.update(kw)
+    return base
+
+
+class TestFilterMaster:
+    def test_empty(self):
+        df = pd.DataFrame(columns=SCHEMA_COLUMNS)
+        out = filter_master(df, CFG)
+        assert out.empty and list(out.columns) == SCHEMA_COLUMNS
+
+    def test_one_passing_row_kept(self):
+        assert len(filter_master(pd.DataFrame([_row()]), CFG)) == 1
+
+    def test_corridor_house_dropped(self):
+        df = pd.DataFrame([_row(property_type="house", location="Smrková, Úvaly", district="Praha-východ")])
+        assert filter_master(df, CFG).empty
+
+    def test_low_price_dropped(self):
+        assert filter_master(pd.DataFrame([_row(price_total="8500000")]), CFG).empty
+
+    @pytest.mark.parametrize("na", ["", "nan", "None"])
+    def test_price_na_kept(self, na):
+        assert len(filter_master(pd.DataFrame([_row(price_total=na)]), CFG)) == 1
+
+    def test_price_overflow_dropped(self):
+        assert filter_master(pd.DataFrame([_row(price_total="1e12")]), CFG).empty
+
+    def test_size_missing_dropped(self):
+        assert filter_master(pd.DataFrame([_row(size_sqm="")]), CFG).empty
+
+    def test_float_string_price_kept(self):
+        assert len(filter_master(pd.DataFrame([_row(price_total="9000000.0")]), CFG)) == 1
+
+    def test_keeps_order_and_resets_index(self):
+        df = pd.DataFrame([_row(url="a"), _row(url="b", size_sqm="50"), _row(url="c")])
+        out = filter_master(df, CFG)
+        assert list(out["url"]) == ["a", "c"] and list(out.index) == [0, 1]
