@@ -1,10 +1,11 @@
 """Tests for the hard listing rules (Prague, apartment, size, price, walls)."""
 
+import pandas as pd
 import pytest
 
 from src.config import SearchConfig
-from src.region_filter import filter_records, is_prague, passes_rules
-from src.storage import PropertyRecord
+from src.region_filter import filter_master, filter_records, is_prague, passes_rules
+from src.storage import SCHEMA_COLUMNS, PropertyRecord
 
 CFG = SearchConfig()
 
@@ -133,3 +134,50 @@ class TestDropDiagnostics:
         caplog.set_level("INFO")
         assert filter_records([], CFG, log_drops=True) == []
         assert caplog.text == ""
+
+
+def _row(**kw) -> dict:
+    """Master CSV row as read_master gives it (all strings); valid Prague apartment."""
+    base = {c: "" for c in SCHEMA_COLUMNS}
+    base.update(
+        url="u", property_type="apartment", size_category="3+kk", size_sqm="85.0",
+        price_total="10000000", location="Vítkova, Praha 8 - Karlín", district="Praha 8",
+        building_type="cihlová",
+    )
+    base.update(kw)
+    return base
+
+
+class TestFilterMaster:
+    def test_empty(self):
+        df = pd.DataFrame(columns=SCHEMA_COLUMNS)
+        out = filter_master(df, CFG)
+        assert out.empty and list(out.columns) == SCHEMA_COLUMNS
+
+    def test_one_passing_row_kept(self):
+        assert len(filter_master(pd.DataFrame([_row()]), CFG)) == 1
+
+    def test_corridor_house_dropped(self):
+        df = pd.DataFrame([_row(property_type="house", location="Smrková, Úvaly", district="Praha-východ")])
+        assert filter_master(df, CFG).empty
+
+    def test_low_price_dropped(self):
+        assert filter_master(pd.DataFrame([_row(price_total="8500000")]), CFG).empty
+
+    @pytest.mark.parametrize("na", ["", "nan", "None"])
+    def test_price_na_kept(self, na):
+        assert len(filter_master(pd.DataFrame([_row(price_total=na)]), CFG)) == 1
+
+    def test_price_overflow_dropped(self):
+        assert filter_master(pd.DataFrame([_row(price_total="1e12")]), CFG).empty
+
+    def test_size_missing_dropped(self):
+        assert filter_master(pd.DataFrame([_row(size_sqm="")]), CFG).empty
+
+    def test_float_string_price_kept(self):
+        assert len(filter_master(pd.DataFrame([_row(price_total="9000000.0")]), CFG)) == 1
+
+    def test_keeps_order_and_resets_index(self):
+        df = pd.DataFrame([_row(url="a"), _row(url="b", size_sqm="50"), _row(url="c")])
+        out = filter_master(df, CFG)
+        assert list(out["url"]) == ["a", "c"] and list(out.index) == [0, 1]

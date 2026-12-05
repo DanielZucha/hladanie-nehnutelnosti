@@ -8,6 +8,8 @@ import logging
 import re
 from typing import Optional
 
+import pandas as pd
+
 from src.config import SearchConfig
 from src.storage import PropertyRecord
 
@@ -61,3 +63,22 @@ def filter_records(
     if dropped:
         logger.info("Rules: kept %d, dropped %s", len(kept), dropped)
     return kept
+
+
+def _num(val) -> Optional[float]:
+    """CSV string to float; '', 'nan', 'None' become None."""
+    v = pd.to_numeric(val, errors="coerce")
+    return None if pd.isna(v) else float(v)
+
+
+def filter_master(df: pd.DataFrame, cfg: SearchConfig) -> pd.DataFrame:
+    """Keep master rows that pass the hard rules; the rules stay in _fail_reason."""
+    if df.empty:  # df[[]] would select columns, not rows
+        return df
+    keep = [passes_rules(PropertyRecord(
+        property_type=str(r["property_type"]), size_category=str(r["size_category"]),
+        size_sqm=_num(r["size_sqm"]), price_total=_num(r["price_total"]),
+        building_type=str(r["building_type"]), location=str(r["location"]), district=str(r["district"]),
+    ), cfg) for r in df.to_dict("records")]
+    logger.info("Master: kept %d of %d rows", sum(keep), len(keep))
+    return df[keep].reset_index(drop=True)
