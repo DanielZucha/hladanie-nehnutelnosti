@@ -76,7 +76,7 @@ class TestSearchParams:
         assert p["category_main_cb"] == 1
         assert p["category_sub_cb"] == CFG.apartment_sub_cbs
         assert p["building_type"] == CFG.building_types
-        assert p["price_from"] == 6_000_000 and p["price_to"] == 14_000_000
+        assert p["price_from"] == CFG.price_min_czk and p["price_to"] == CFG.price_max_czk
         assert p["usable_area_from"] == 79
         assert p["locality_region_id"] == 10
         assert p["locality_district_id"] == "56"

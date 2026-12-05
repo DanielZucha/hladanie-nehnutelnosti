@@ -17,26 +17,16 @@ class EmailConfig(BaseModel):
     report_hour_cet: int = 9
 
 
-class CorridorBox(BaseModel):
-    lat_min: float = 50.03
-    lat_max: float = 50.17
-    lon_min: float = 14.55
-    lon_max: float = 14.77
-
-
 class SearchConfig(BaseModel):
     sreality_region_id: int = 10  # Praha
     sreality_district_ids: str = "56"  # Praha-východ
     apartment_sub_cbs: str = "6,7,8,9,10,11,12"  # 3+kk .. 6+
     house_sub_cbs: str = "37,39,54"  # rodinný, vila, vícegenerační
     building_types: str = "1,2,3,4,6,7,8"  # all except 5 = panelová
-    price_min_czk: int = 6_000_000
-    price_max_czk: int = 14_000_000
+    price_min_czk: int = 9_000_000
+    price_max_czk: int = 13_500_000
     min_area_sqm: float = 79
     min_rooms: int = 3
-    corridor: CorridorBox = CorridorBox()
-    train_max_km: float = 4.0
-    exclude_towns: list[str] = ["Škvorec"]  # station near in a straight line, but bus-only in practice
 
 
 class TransitConfig(BaseModel):

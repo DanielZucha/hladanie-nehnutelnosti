@@ -17,18 +17,10 @@ search:
   apartment_sub_cbs: "6,7,8,9,10,11,12"  # 3+kk .. 6+ (sreality ids)
   house_sub_cbs: "37,39,54"         # rodinný, vila, vícegenerační
   building_types: "1,2,3,4,6,7,8"   # everything except 5 = panelová
-  price_min_czk: 6000000
-  price_max_czk: 14000000
+  price_min_czk: 9000000
+  price_max_czk: 13500000
   min_area_sqm: 79
   min_rooms: 3
-  corridor:                         # Praha-východ belt up to Úvaly / Nehvizdy / Čelákovice
-    lat_min: 50.03
-    lat_max: 50.17
-    lon_min: 14.55
-    lon_max: 14.77
-  train_max_km: 4.0                 # outside Prague, straight line to nearest station
-  exclude_towns:                    # within reach on the map, but bus-only to a train in practice
-    - "Škvorec"
 
 scoring:
   weights:
