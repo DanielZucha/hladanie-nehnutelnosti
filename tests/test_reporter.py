@@ -9,8 +9,8 @@ WEIGHTS = {"price_attractiveness": 0.45, "transit": 0.25, "room_count": 0.15, "p
 
 def _picks(n: int) -> pd.DataFrame:
     return pd.DataFrame([{
-        "property_id": str(i), "url": f"https://x/{i}", "property_type": "house",
-        "size_category": "", "location": "Úvaly", "price_total": "9000000",
+        "property_id": str(i), "url": f"https://x/{i}", "property_type": "apartment",
+        "size_category": "3+kk", "location": "Vítkova, Praha 8", "price_total": "9000000",
         "price_per_sqm": "90000", "size_sqm": str(100 + i), "composite_score": 80.0,
         "price_score": 60.0, "transit_dim": 100.0, "distance_to_train_km": "1.2",
     } for i in range(n)])
@@ -24,7 +24,9 @@ def test_sections_and_weights():
     assert "Největší plocha" in html
     assert "Cenově nejvýhodnější" not in html  # empty section is skipped
     assert "cenovou výhodnost (45 %)" in html
-    assert "vlak 1.2 km" in html
+    assert "dopravní dostupnost (25 %)" in html
+    for gone in ("vlak", "rodinný dům", "výborná doprava", "do Prahy"):
+        assert gone not in html
     assert "zeleň" not in html.lower()
 
 

@@ -13,22 +13,12 @@ email:
 search:
   # Hard rules, applied to every source (src/region_filter.py)
   sreality_region_id: 10            # Praha
-  sreality_district_ids: "56"       # Praha-východ
   apartment_sub_cbs: "6,7,8,9,10,11,12"  # 3+kk .. 6+ (sreality ids)
-  house_sub_cbs: "37,39,54"         # rodinný, vila, vícegenerační
   building_types: "1,2,3,4,6,7,8"   # everything except 5 = panelová
-  price_min_czk: 6000000
-  price_max_czk: 14000000
+  price_min_czk: 9000000
+  price_max_czk: 13500000
   min_area_sqm: 79
   min_rooms: 3
-  corridor:                         # Praha-východ belt up to Úvaly / Nehvizdy / Čelákovice
-    lat_min: 50.03
-    lat_max: 50.17
-    lon_min: 14.55
-    lon_max: 14.77
-  train_max_km: 4.0                 # outside Prague, straight line to nearest station
-  exclude_towns:                    # within reach on the map, but bus-only to a train in practice
-    - "Škvorec"
 
 scoring:
   weights:
@@ -38,7 +28,6 @@ scoring:
     property_type: 0.15
   price_cap_czk: 12000000
   price_penalty_per_million_over: 10  # -10 points per 1M above cap
-  house_premium_tolerance: 0.25  # willing to pay 25% more for houses
 
   room_scores:
     "5+kk": 100
@@ -49,15 +38,11 @@ scoring:
     "3+kk": 60
 
   type_scores:
-    house_any: 100
     apartment_with_garden: 70
     apartment_without_garden: 40
 
   transit:
-    prague_score: 100
-    train_within_3km: 100
-    train_within_6km: 50
-    no_train: 0
+    prague_score: 100  # constant: every listing is in Prague
 
 enricher:
   request_delay_seconds: [2, 4]

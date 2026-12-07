@@ -7,7 +7,7 @@ from src.scorer import identify_categorized_picks, score_dataframe
 CFG = ScoringConfig(
     weights={"price_attractiveness": 0.45, "transit": 0.25, "room_count": 0.15, "property_type": 0.15},
     room_scores={"3+kk": 60, "4+kk": 100},
-    type_scores={"house_any": 100, "apartment_with_garden": 70, "apartment_without_garden": 40},
+    type_scores={"apartment_with_garden": 70, "apartment_without_garden": 40},
 )
 
 
@@ -34,9 +34,20 @@ def test_one_record_scores():
     assert 0 < out.loc[0, "composite_score"] <= 100
 
 
-def test_praha_vychod_is_not_prague_transit():
-    out = score_dataframe(_df([{"location": "Úvaly", "district": "Praha-východ", "distance_to_train_km": "3.5"}]), CFG)
-    assert out.loc[0, "transit_dim"] == 50
+def test_transit_constant():
+    out = score_dataframe(_df([{"distance_to_train_km": "9.9"}]), CFG)
+    assert out.loc[0, "transit_dim"] == 100
+
+
+def test_type_scores():
+    out = score_dataframe(_df([{"garden_present": "True"}, {"garden_present": ""}]), CFG)
+    assert list(out["type_dim"]) == [70, 40]
+
+
+def test_price_score_ignores_type():
+    rows = [{"property_type": "house"}, {"property_type": "apartment"}, {"price_per_sqm": "60000"}, {"price_per_sqm": "150000"}]
+    out = score_dataframe(_df(rows), CFG)
+    assert out.loc[0, "price_score"] == out.loc[1, "price_score"]
 
 
 def test_na_price_scores_neutral():
