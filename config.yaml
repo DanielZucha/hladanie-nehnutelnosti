@@ -6,7 +6,8 @@ email:
   alert_senders:  # IMAP FROM is a substring match
     - "reality.idnes.cz"
     - "ceskereality.cz"
-  report_recipients: []  # overridden by REPORT_RECIPIENTS env var (comma-separated)
+  report_recipients: []
+  recipients_from_env: true  # take them from the REPORT_RECIPIENTS env var (comma-separated)
   report_days: [1, 4]  # Tuesday=1, Friday=4
   report_hour_cet: 9
 

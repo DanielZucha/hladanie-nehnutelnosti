@@ -7,8 +7,10 @@ block shows up as a failed GitHub run instead of an empty report.
 
 import logging
 import random
+import re
 import time
 from datetime import date, datetime
+from typing import Optional
 
 import requests
 
@@ -31,16 +33,23 @@ class SrealityBlockedError(RuntimeError):
 
 def search_params(cfg: SearchConfig) -> dict:
     """Server-side filter params: apartments for sale in Praha."""
-    return {
+    params = {
         "category_type_cb": 1,  # sale
         "category_main_cb": 1,  # apartment
         "category_sub_cb": cfg.apartment_sub_cbs,
         "locality_region_id": cfg.sreality_region_id,
+        "price_to": cfg.price_ceiling,
+    }
+    optional = {
         "building_type": cfg.building_types,
         "price_from": cfg.price_min_czk,
-        "price_to": cfg.price_max_czk,
         "usable_area_from": int(cfg.min_area_sqm),
+        "usable_area_to": int(cfg.max_area_sqm or 0),
+        "locality_district_id": cfg.sreality_district_ids,
+        "ownership": cfg.ownership,
     }
+    params.update({k: v for k, v in optional.items() if v})
+    return params
 
 
 def fetch_all(
@@ -132,8 +141,74 @@ def estate_to_record(estate: dict) -> PropertyRecord:
         scrape_date=date.today().isoformat(),
         last_updated=datetime.now().isoformat(),
         enrichment_status="done",
+        metro_m=estate.get("poi_metro_distance"),
+        shop_m=min(shops) if (shops := [d for k in ("poi_shop_distance", "poi_small_shop_distance")
+                                        if (d := estate.get(k)) is not None]) else None,
         image_url=_first_image(estate),
     )
+
+
+_RAISED_RE = re.compile(r"zvýšen\w*\s+přízem", re.IGNORECASE)
+
+
+def parse_detail(result: dict) -> dict:
+    """Fields the search answer lacks, from one /estates/{hash_id} result."""
+    def name(key: str) -> str:
+        return ((result.get(key) or {}).get("name") or "").strip()
+
+    transport = ((result.get("labels_extended") or {}).get("transport") or {}).get("data") or []
+    trams = [t["distance"] for t in transport
+             if str(t.get("name", "")).startswith("tram") and t.get("distance") is not None]
+    return {
+        "floor": result.get("floor_number"),
+        "floors_total": result.get("floors"),
+        "condition": name("building_condition"),
+        "ownership": name("ownership"),
+        "building_type": name("building_type"),
+        "tram_m": min(trams) if trams else None,
+        "raised_ground_floor": bool(_RAISED_RE.search(result.get("advert_description") or "")),
+    }
+
+
+def fetch_detail(session: requests.Session, hash_id: str) -> Optional[dict]:
+    """Parsed detail for one listing, or None when it cannot be read."""
+    try:
+        resp = session.get(f"{SREALITY_API_BASE}/estates/{hash_id}", timeout=30)
+        if resp.status_code != 200:
+            return None
+        return parse_detail(resp.json()["result"])
+    except (requests.RequestException, ValueError, KeyError, TypeError):
+        return None
+
+
+def add_details(
+    session: requests.Session,
+    records: list[PropertyRecord],
+    delay_range: tuple[float, float] = (2.0, 4.0),
+    max_failures: int = 3,
+) -> int:
+    """Fill detail fields in place; unread listings keep empty (unknown) values. Returns how many were filled.
+
+    Stops after max_failures unreadable answers in a row: that looks like a block, and the
+    search results are still worth keeping.
+    """
+    filled = failures = 0
+    for i, rec in enumerate(records):
+        if i:
+            time.sleep(random.uniform(*delay_range))
+        detail = fetch_detail(session, rec.url.rsplit("/", 1)[-1])
+        if detail is None:
+            failures += 1
+            if failures >= max_failures:
+                logger.warning("sreality details: stopping after %d failures in a row", failures)
+                break
+            continue
+        failures = 0
+        filled += 1
+        for key, val in detail.items():
+            setattr(rec, key, val)
+    logger.info("sreality details: %d of %d filled", filled, len(records))
+    return filled
 
 
 def scrape_listings(

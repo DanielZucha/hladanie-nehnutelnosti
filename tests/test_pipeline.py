@@ -101,3 +101,52 @@ class TestReadRulePassing:
         monkeypatch.setattr(pipeline, "load_config", lambda path: cfg)
         pipeline.run_score()
         assert read_master(cfg.data.master_csv).empty
+
+
+class TestProfileConfig:
+    def _write(self, tmp_path, text: str):
+        path = tmp_path / "p.yaml"
+        path.write_text(text)
+        return path
+
+    def test_friend_profile_ignores_owner_recipients(self, tmp_path, monkeypatch):
+        from src.config import load_config
+        monkeypatch.setenv("REPORT_RECIPIENTS", "owner@example.com")
+        cfg = load_config(self._write(tmp_path, "sources: [sreality]\n"))
+        assert cfg.email.report_recipients == []
+        assert cfg.sources == ["sreality"]
+
+    def test_owner_config_takes_env_recipients(self, tmp_path, monkeypatch):
+        from src.config import load_config
+        monkeypatch.setenv("REPORT_RECIPIENTS", "a@example.com, b@example.com")
+        cfg = load_config(self._write(tmp_path, "email:\n  recipients_from_env: true\n"))
+        assert cfg.email.report_recipients == ["a@example.com", "b@example.com"]
+
+    def test_repo_config_keeps_env_recipients(self, monkeypatch):
+        from src.config import load_config
+        monkeypatch.setenv("REPORT_RECIPIENTS", "a@example.com")
+        assert load_config("config.yaml").email.report_recipients == ["a@example.com"]
+
+    def test_wishes_budget_defaults_to_price_max(self, tmp_path):
+        from src.config import load_config
+        cfg = load_config(self._write(tmp_path, "search:\n  price_max_czk: 9000000\nscoring:\n  wishes: {}\n"))
+        assert cfg.scoring.wishes.budget_czk == 9_000_000
+
+    def test_ingest_runs_only_listed_sources(self, tmp_path, monkeypatch):
+        from src import pipeline
+        from src.config import AppConfig
+        ran = []
+        monkeypatch.setattr(pipeline, "load_config", lambda path: AppConfig(sources=["sreality"]))
+        monkeypatch.setattr(pipeline, "run_parse", lambda path: ran.append("email"))
+        monkeypatch.setattr(pipeline, "run_scrape", lambda path: ran.append("sreality"))
+        assert pipeline._ingest("x") == [] and ran == ["sreality"]
+
+    def test_backfill_fills_blank_cells_only(self):
+        import pandas as pd
+        from src.storage import SCHEMA_COLUMNS, PropertyRecord, deduplicate_and_merge
+        old = pd.DataFrame([{**{c: "" for c in SCHEMA_COLUMNS}, "property_id": "a", "price_total": "5", "condition": "Dobrý"}])
+        new = PropertyRecord(property_id="a", price_total=5, condition="Špatný", floor=3, image_url="https://x/1.jpg")
+        merged, added, updated = deduplicate_and_merge(old, [new])
+        row = merged.iloc[0]
+        assert (added, updated) == (0, 0)
+        assert (row["condition"], row["floor"], row["image_url"]) == ("Dobrý", "3", "https://x/1.jpg")

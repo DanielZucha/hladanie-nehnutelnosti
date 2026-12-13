@@ -76,3 +76,69 @@ def test_picks_skip_same_property_listed_twice():
     rows = [{"property_id": "a"}, {"property_id": "b"}, {"property_id": "c", "size_sqm": "120"}]
     picks = identify_categorized_picks(score_dataframe(_df(rows), CFG), top_n=10)
     assert len(picks["top_composite"]) == 2
+
+
+class TestWishes:
+    """Soft criteria: points, misses and notes."""
+
+    from src.config import NearPoint, WishesConfig
+    W = WishesConfig(budget_czk=9_000_000, near_point=NearPoint(name="ÚVN", lat=50.0904, lon=14.3634))
+
+    def _score(self, **row):
+        from src.scorer import score_wishes
+        return score_wishes({"price_total": "8000000", **row}, self.W)
+
+    def test_unknown_values_are_neutral(self):
+        assert self._score() == (0.0, [], [])
+
+    def test_near_point_full_and_fading(self):
+        at_door, _, notes = self._score(lat="50.0904", lon="14.3634")
+        assert at_door == 20.0 and notes == ["ÚVN 0 m"]
+        one_km, _, _ = self._score(lat="50.0994", lon="14.3634")  # about 1 km north
+        assert 8 < one_km < 12
+        assert self._score(lat="50.1104", lon="14.3634") == (0.0, [], [])  # over 2 km
+
+    def test_bad_condition_and_panel_are_misses(self):
+        pts, misses, _ = self._score(condition="Před rekonstrukcí", building_type="Panelová")
+        assert pts == -35.0
+        assert misses == ["stav: před rekonstrukcí", "panelový dům"]
+
+    def test_good_conditions_equal(self):
+        assert self._score(condition="Dobrý") == self._score(condition="Po rekonstrukci") == (0.0, [], [])
+
+    def test_over_budget_is_a_miss_without_penalty(self):
+        assert self._score(price_total="9300000") == (0.0, ["nad rozpočet"], [])
+
+    def test_transit(self):
+        assert self._score(metro_m="1200", tram_m="900")[1] == ["tramvaj i metro dál než 10 min"]
+        assert self._score(metro_m="1200", tram_m="300")[1] == []
+        assert self._score(metro_m="1200")[1] == []  # tram unknown: not a miss
+
+    def test_park_and_shop_bonus(self):
+        assert self._score(park_m="300", shop_m="200")[0] == 10.0
+        assert self._score(park_m="900", shop_m="600")[0] == 0.0
+
+    def test_floor_notes_do_not_change_score(self):
+        assert self._score(floor="1", floors_total="5") == (0.0, [], ["přízemí"])
+        assert self._score(floor="1", floors_total="5", raised_ground_floor="True")[2] == ["zvýšené přízemí"]
+        assert self._score(floor="5", floors_total="5") == (0.0, [], ["poslední patro"])
+        assert self._score(floor="3", floors_total="5") == (0.0, [], [])
+        assert self._score(floor="0", floors_total="5") == (0.0, [], ["přízemí"])
+        assert self._score(floor="-1", floors_total="5") == (0.0, ["suterén"], [])
+
+    def test_dataframe_and_picks(self):
+        from src.scorer import identify_wish_picks
+        cfg = ScoringConfig(wishes=self.W, price_penalty_per_million_over=0)
+        rows = [
+            {"property_id": "ok", "price_per_sqm": "100000", "location": "a"},
+            {"property_id": "cheap-panel", "price_per_sqm": "80000", "location": "b", "building_type": "Panelová"},
+            {"property_id": "three", "price_per_sqm": "90000", "location": "c", "building_type": "Panelová",
+             "condition": "Špatný", "price_total": "9300000"},
+        ]
+        base = {"property_type": "apartment", "size_category": "2+kk", "size_sqm": "50",
+                "price_total": "8000000", "garden_present": ""}
+        scored = score_dataframe(pd.DataFrame([{**base, **r} for r in rows]).astype(str).replace("nan", ""), cfg)
+        picks = identify_wish_picks(scored, max_misses=2)
+        assert list(picks["matches_all"]["property_id"]) == ["ok"]
+        assert list(picks["worth_considering"]["property_id"]) == ["cheap-panel"]  # three misses: hidden
+        assert scored.set_index("property_id").loc["cheap-panel", "composite_score"] == 90.0  # 100 - 10

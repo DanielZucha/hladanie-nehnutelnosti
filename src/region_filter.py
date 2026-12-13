@@ -31,14 +31,18 @@ def _fail_reason(rec: PropertyRecord, cfg: SearchConfig) -> str:
         return "type"
     if rec.size_sqm is None or rec.size_sqm < cfg.min_area_sqm:
         return "area"
+    if cfg.max_area_sqm and rec.size_sqm > cfg.max_area_sqm:
+        return "area"
     rooms = _ROOMS_RE.match(rec.size_category or "")
     if rooms and int(rooms.group(1)) < cfg.min_rooms:
         return "disposition"
     # Price on request (None) is kept: it cannot be judged, and the agent may still fit.
-    if rec.price_total is not None and not (cfg.price_min_czk <= rec.price_total <= cfg.price_max_czk):
+    if rec.price_total is not None and not (cfg.price_min_czk <= rec.price_total <= cfg.price_ceiling):
         return "price"
-    if "panel" in (rec.building_type or "").lower():
+    if not cfg.allow_panel and "panel" in (rec.building_type or "").lower():
         return "panel"
+    if cfg.districts and (rec.district or "").strip() not in cfg.districts:
+        return "region"
     return "" if is_prague(rec.location, rec.district) else "region"
 
 

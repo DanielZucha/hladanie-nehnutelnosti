@@ -81,3 +81,14 @@ def upload_csv(
     remote = f"{REMOTE_NAME}:{remote_folder}/{filename}"
     _run_rclone(["copyto", str(local_path), remote])
     logger.info("Uploaded %s to Drive", filename)
+
+
+def download_folder(remote_folder: str, local_dir: str | Path) -> bool:
+    """Copy a Drive folder into a local one. Returns False when the remote folder does not exist."""
+    Path(local_dir).mkdir(parents=True, exist_ok=True)
+    try:
+        _run_rclone(["copy", f"{REMOTE_NAME}:{remote_folder}", str(local_dir)])
+    except subprocess.CalledProcessError:
+        logger.info("No %s folder in Drive", remote_folder)
+        return False
+    return True

@@ -96,6 +96,8 @@ def generate_report_html(
     new_count: int,
     weights: dict[str, float],
     scatter_cid: str = "scatter_plot",
+    share_link: str = "",
+    wishes: bool = False,
 ) -> str:
     """Generate HTML report email body in Czech with categorized picks."""
     now = _cz_date(datetime.now())
@@ -116,6 +118,17 @@ def generate_report_html(
             "color": "#3b82f6",
             "description": "Nejvíc metrů čtverečních v cenovém rozpětí.",
         },
+        "matches_all": {
+            "title": "Splňuje vše",
+            "color": "#22c55e",
+            "description": "Nové nabídky, které odpovídají všem přáním, seřazené podle skóre.",
+        },
+        "worth_considering": {
+            "title": "Ke zvážení",
+            "color": "#f59e0b",
+            "description": "Jedno nebo dvě přání nesplňují, ale jinak vycházejí zajímavě. "
+                           "Co nesedí, je uvedeno červeně.",
+        },
     }
 
     sections_html = ""
@@ -129,7 +142,7 @@ def generate_report_html(
             price_fmt = _format_price(row.get("price_total"))
             ppsqm_fmt = _format_price(row.get("price_per_sqm"))
             score = row.get("composite_score", "?")
-            comment = _generate_comment(row)
+            comment = _wish_comment(row) if wishes else _generate_comment(row)
             prop_type = _CZ_TYPES.get(str(row.get("property_type", "")), "?")
             size_cat = row.get("size_category", "")
             label = f"{prop_type} {size_cat}".strip()
@@ -178,6 +191,17 @@ def generate_report_html(
         </table>
         """
 
+    drive_html = f"""
+        <div style="background: #f1f5f9; padding: 12px 16px; border-radius: 8px; margin-top: 30px;">
+            <a href="{escape(share_link, quote=True)}" style="color: #2563eb; font-weight: bold;">
+                Všechny nabídky na Google Drive
+            </a>
+        </div>""" if share_link else ""
+    score_text = (
+        "cenu za m² a vaše přání (pěší dostupnost, stav, typ domu, MHD, park, obchod)"
+        if wishes else _weights_text(weights)
+    )
+
     html = f"""
     <html>
     <body style="font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 900px; margin: 0 auto; padding: 20px;">
@@ -193,15 +217,11 @@ def generate_report_html(
         <h2 style="color: #334155; margin-top: 30px;">Přehled trhu</h2>
         <img src="cid:{scatter_cid}" style="width: 100%; max-width: 700px;" alt="Graf nemovitostí" />
 
-        <div style="background: #f1f5f9; padding: 12px 16px; border-radius: 8px; margin-top: 30px;">
-            <a href="https://drive.google.com/drive/folders/1YfuWoaifh662Qd1YdIUO6NBGO0GZqgKt" style="color: #2563eb; font-weight: bold;">
-                Všechny nabídky na Google Drive
-            </a>
-        </div>
+        {drive_html}
 
         <hr style="margin-top: 20px; border: none; border-top: 1px solid #e2e8f0;" />
         <p style="font-size: 0.85em; color: #94a3b8;">
-            Generováno automaticky. Skóre zohledňuje: {_weights_text(weights)}.
+            Generováno automaticky. Skóre zohledňuje: {score_text}.
         </p>
     </body>
     </html>
@@ -229,6 +249,32 @@ def _format_price(val) -> str:
         return f"{num:,} Kč".replace(",", " ")
     except (ValueError, TypeError):
         return "?"
+
+
+def _wish_comment(row: pd.Series) -> str:
+    """Floor, condition, misses (red) and notes (grey) for a profile with wishes."""
+    def num(key: str):
+        v = pd.to_numeric(row.get(key), errors="coerce")
+        return None if pd.isna(v) else int(v)
+
+    facts = []
+    floor, total = num("floor"), num("floors_total")
+    if floor is not None and floor >= 1:
+        facts.append(f"{floor}. podlaží" + (f" z {total}" if total else ""))
+    condition = str(row.get("condition") or "").strip()
+    if condition and condition.lower() != "nan":
+        facts.append(condition.lower())
+
+    def items(key: str) -> list[str]:
+        val = str(row.get(key) or "")
+        return [escape(x) for x in val.split("; ") if x and x.lower() != "nan"]
+
+    lines = [escape(", ".join(facts))] if facts else []
+    if misses := items("wish_misses"):
+        lines.append(f'<span style="color: #dc2626; font-weight: bold;">Nesplňuje: {", ".join(misses)}</span>')
+    if notes := items("wish_notes"):
+        lines.append(f'<span style="color: #64748b;">{", ".join(notes)}</span>')
+    return "<br>".join(lines)
 
 
 def _generate_comment(row: pd.Series) -> str:

@@ -2,7 +2,7 @@
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
 import yaml
 from pydantic import BaseModel, field_validator
@@ -13,6 +13,7 @@ class EmailConfig(BaseModel):
     app_password: str = ""
     alert_senders: list[str] = []
     report_recipients: list[str] = []
+    recipients_from_env: bool = False  # only the owner's config may fall back to REPORT_RECIPIENTS
     report_days: list[int] = [0, 3]
     report_hour_cet: int = 9
 
@@ -25,10 +26,48 @@ class SearchConfig(BaseModel):
     price_max_czk: int = 13_500_000
     min_area_sqm: float = 79
     min_rooms: int = 3
+    # Optional rules, used by friends' profiles; the defaults leave the owner's search unchanged.
+    sreality_district_ids: str = ""  # "5006,5007" = Praha 6 + 7; empty = whole region
+    districts: list[str] = []  # listing's district must be one of these; empty = any Prague district
+    max_area_sqm: Optional[float] = None
+    ownership: str = ""  # sreality ids; "1" = personal (not cooperative)
+    allow_panel: bool = False
+    price_margin_pct: float = 0  # listings this much over price_max are kept and flagged over budget
+    fetch_details: bool = False  # one extra sreality request per new listing: floor, condition, tram
+
+    @property
+    def price_ceiling(self) -> int:
+        """Highest price that still passes: the maximum plus the margin."""
+        return int(self.price_max_czk * (1 + self.price_margin_pct / 100))
 
 
 class TransitConfig(BaseModel):
     prague_score: int = 100
+
+
+class NearPoint(BaseModel):
+    """A place the person wants to walk to; closer listings get more points."""
+    name: str
+    lat: float
+    lon: float
+    full_within_m: float = 500
+    zero_at_m: float = 1500
+    points: float = 20
+
+
+class WishesConfig(BaseModel):
+    """Soft criteria: they move the score and are shown as misses, but never remove a listing."""
+    budget_czk: Optional[int] = None  # filled from search.price_max_czk
+    near_point: Optional[NearPoint] = None
+    bad_condition_penalty: float = 25
+    panel_penalty: float = 10
+    transit_within_m: float = 800
+    transit_penalty: float = 5
+    park_within_m: float = 800
+    park_bonus: float = 5
+    shop_within_m: float = 500
+    shop_bonus: float = 5
+    max_misses: int = 2  # listings with more misses are not shown
 
 
 class ScoringConfig(BaseModel):
@@ -43,6 +82,7 @@ class ScoringConfig(BaseModel):
     room_scores: dict[str, int] = {}
     type_scores: dict[str, int] = {}
     transit: TransitConfig = TransitConfig()
+    wishes: Optional[WishesConfig] = None  # set = price score plus wish points; unset = weighted model
 
     @field_validator("weights")
     @classmethod
@@ -62,6 +102,7 @@ class EnricherConfig(BaseModel):
 
 class DriveConfig(BaseModel):
     remote_folder: str = "Home Search - Prague"
+    share_link: str = "https://drive.google.com/drive/folders/1YfuWoaifh662Qd1YdIUO6NBGO0GZqgKt"  # "" hides it
 
 
 class DataConfig(BaseModel):
@@ -69,6 +110,7 @@ class DataConfig(BaseModel):
     last_report_file: str = "data/last_report.txt"  # ISO date of the last sent report, synced to Drive
     price_history_csv: str = "data/price_history.csv"
     failed_parses_dir: str = "data/failed_parses"
+    parks_csv: str = "data/parks_praha.csv"
 
 
 class AppConfig(BaseModel):
@@ -78,6 +120,7 @@ class AppConfig(BaseModel):
     enricher: EnricherConfig = EnricherConfig()
     drive: DriveConfig = DriveConfig()
     data: DataConfig = DataConfig()
+    sources: list[str] = ["sreality", "email"]  # friends' profiles use sreality only
 
 
 def load_config(path: str | Path = "config.yaml") -> AppConfig:
@@ -97,6 +140,9 @@ def load_config(path: str | Path = "config.yaml") -> AppConfig:
         config.email.address = addr
     if pw := os.environ.get("EMAIL_APP_PASSWORD"):
         config.email.app_password = pw
-    if recip := os.environ.get("REPORT_RECIPIENTS"):
+    # A friend's profile must never fall back to the owner's recipient list.
+    if config.email.recipients_from_env and (recip := os.environ.get("REPORT_RECIPIENTS")):
         config.email.report_recipients = [r.strip() for r in recip.split(",")]
+    if config.scoring.wishes and config.scoring.wishes.budget_czk is None:
+        config.scoring.wishes.budget_czk = config.search.price_max_czk
     return config
