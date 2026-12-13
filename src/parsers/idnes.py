@@ -153,7 +153,10 @@ def enrich_from_page(
     if energy_match:
         energy = energy_match.group(1).upper()
 
+    og_image = soup.find("meta", property="og:image")
+
     return {
+        "image_url": (og_image.get("content") or "") if og_image else "",
         "greenery_type": greenery_type,
         "greenery_score": greenery_score,
         "energy_rating": energy,
@@ -236,6 +239,7 @@ def email_listings_to_records(
             scrape_date=today,
             last_updated=now,
             enrichment_status=enrichment_status,
+            image_url=extra.get("image_url", ""),
         ))
 
         time.sleep(random.uniform(*delay_range))

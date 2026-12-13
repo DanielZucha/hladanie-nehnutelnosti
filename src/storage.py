@@ -38,6 +38,7 @@ class PropertyRecord:
     composite_score: Optional[float] = None
     enrichment_status: str = "pending"  # pending / done / partial / email_only
     notes: str = ""  # manual notes column
+    image_url: str = ""  # first listing photo; sreality links need a size parameter (reporter adds it)
 
 
 SCHEMA_COLUMNS = [f.name for f in fields(PropertyRecord)]

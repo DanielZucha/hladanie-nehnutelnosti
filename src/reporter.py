@@ -3,6 +3,7 @@
 import io
 import logging
 from datetime import datetime
+from html import escape
 
 import matplotlib
 matplotlib.use("Agg")
@@ -72,6 +73,23 @@ def generate_scatter_plot(df: pd.DataFrame, outlier_ids: set[str]) -> bytes:
     return buf.read()
 
 
+_SDN_THUMB = "?fl=res,400,300,3|shr,,20|jpg,90"  # sreality's image server refuses links without a size
+
+
+def _photo_cell(row: pd.Series) -> str:
+    """Linked thumbnail of the listing's first photo; empty when there is none."""
+    src = str(row.get("image_url") or "").strip()
+    if not src.startswith("https://"):
+        return ""
+    if ".sdn.cz/" in src and "?" not in src:
+        src += _SDN_THUMB
+    return (
+        f'<a href="{escape(str(row.get("url", "#")), quote=True)}">'
+        f'<img src="{escape(src, quote=True)}" width="160" alt="" '
+        'style="display: block; width: 160px; border-radius: 6px;" /></a>'
+    )
+
+
 def generate_report_html(
     categorized_picks: dict[str, "pd.DataFrame"],
     total_count: int,
@@ -119,6 +137,7 @@ def generate_report_html(
             rows_html += f"""
             <tr style="border-bottom: 1px solid #e2e8f0;">
                 <td style="padding: 8px;">{i}</td>
+                <td style="padding: 8px; width: 160px;">{_photo_cell(row)}</td>
                 <td style="padding: 8px;">
                     <a href="{row.get('url', '#')}" style="color: #2563eb;">
                         {label}
@@ -143,6 +162,7 @@ def generate_report_html(
             <thead>
                 <tr style="background: #f8fafc; border-bottom: 2px solid #cbd5e1;">
                     <th style="padding: 8px; text-align: left;">#</th>
+                    <th style="padding: 8px; text-align: left;">Foto</th>
                     <th style="padding: 8px; text-align: left;">Nemovitost</th>
                     <th style="padding: 8px; text-align: left;">Lokalita</th>
                     <th style="padding: 8px; text-align: left;">Cena</th>

@@ -86,6 +86,13 @@ def _location(loc: dict) -> str:
     return ", ".join(parts)
 
 
+def _first_image(estate: dict) -> str:
+    """First photo as an https link, or "" when the listing has none."""
+    images = estate.get("advert_images") or []
+    first = images[0] if images and isinstance(images[0], str) else ""
+    return f"https:{first}" if first.startswith("//") else first
+
+
 def _detail_url(estate: dict, main_cb: int) -> str:
     """Detail URL; sreality redirects any locality slug to the canonical one."""
     sub = estate.get("category_sub_cb") or {}
@@ -125,6 +132,7 @@ def estate_to_record(estate: dict) -> PropertyRecord:
         scrape_date=date.today().isoformat(),
         last_updated=datetime.now().isoformat(),
         enrichment_status="done",
+        image_url=_first_image(estate),
     )
 
 

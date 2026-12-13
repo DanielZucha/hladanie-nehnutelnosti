@@ -30,6 +30,14 @@ def test_sections_and_weights():
     assert "zeleň" not in html.lower()
 
 
+def test_photo_thumbnail():
+    picks = _picks(2)
+    picks["image_url"] = ["https://d18-a.sdn.cz/a/1.jpeg", ""]
+    html = generate_report_html({"top_composite": picks}, total_count=2, new_count=2, weights=WEIGHTS)
+    assert html.count("<img") == 2  # one photo + the scatter plot
+    assert 'src="https://d18-a.sdn.cz/a/1.jpeg?fl=res,400,300,3|shr,,20|jpg,90"' in html
+
+
 def test_scatter_png_with_na_sizes():
     df = _picks(3)
     df.loc[0, "size_sqm"] = ""

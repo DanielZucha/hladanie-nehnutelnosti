@@ -45,6 +45,11 @@ class TestEstateToRecord:
         assert rec.distance_to_train_km == 1.058
         assert rec.url.endswith("/detail/prodej/byt/4+kk/praha-hlubocepy/778305612")
         assert rec.source == "sreality"
+        assert rec.image_url == ""
+
+    def test_first_image(self):
+        rec = sreality.estate_to_record(_estate(advert_images=["//d18-a.sdn.cz/a/1.jpeg", "//d18-a.sdn.cz/a/2.jpeg"]))
+        assert rec.image_url == "https://d18-a.sdn.cz/a/1.jpeg"
 
     def test_house_has_no_disposition(self):
         rec = sreality.estate_to_record(_estate(
