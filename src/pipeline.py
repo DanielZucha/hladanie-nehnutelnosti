@@ -290,19 +290,32 @@ def run_report_all(config_path: str = "config.yaml") -> None:
 PROFILES_DIR = "profiles"  # friends' profile files, kept on Drive (the repository is public)
 
 
+def _drop_traceback(record: logging.LogRecord) -> bool:
+    record.exc_info = record.exc_text = None
+    return True
+
+
+def _hide_names_in_logs() -> None:
+    """Run logs are public: no Drive paths (they name the person's folder and files) and no tracebacks."""
+    logging.getLogger("src.drive_sync").disabled = True
+    for handler in logging.getLogger().handlers:
+        handler.addFilter(_drop_traceback)
+
+
 def run_profiles(command: str) -> None:
     """Run one command for every profile file from Drive; one failing profile does not stop the rest."""
     if command not in ("daily", "report-all", "preview"):
         sys.exit(f"profiles: unsupported command {command!r}")
     drive = load_config().drive
     download_folder(f"{drive.remote_folder}/{PROFILES_DIR}", PROFILES_DIR)
+    _hide_names_in_logs()
     failed = 0
     paths = sorted(Path(PROFILES_DIR).glob("*.yaml"))
     for number, path in enumerate(paths, 1):  # numbers, not names: run logs are public
         try:
             COMMANDS[command](str(path))
-        except (Exception, SystemExit):
-            logger.exception("Profile %d of %d failed", number, len(paths))
+        except (Exception, SystemExit) as exc:
+            logger.error("Profile %d of %d failed: %s", number, len(paths), type(exc).__name__)
             failed += 1
     logger.info("Profiles: %d run, %d failed", len(paths), failed)
     if failed:

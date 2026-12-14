@@ -150,3 +150,35 @@ class TestProfileConfig:
         row = merged.iloc[0]
         assert (added, updated) == (0, 0)
         assert (row["condition"], row["floor"], row["image_url"]) == ("Dobrý", "3", "https://x/1.jpg")
+
+
+def test_profiles_hide_names_in_logs(monkeypatch, tmp_path, caplog):
+    """A failing profile logs its number and error type only: no Drive path, no traceback."""
+    import logging
+
+    import pytest
+
+    from src import pipeline
+    from src.config import AppConfig
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "secretname.yaml").write_text("x: 1\n")
+    monkeypatch.setattr(pipeline, "load_config", lambda *a: AppConfig())
+    monkeypatch.setattr(pipeline, "download_folder", lambda *a: True)
+
+    def boom(path):
+        raise RuntimeError("rclone copyto Home Search/secretname failed")
+
+    monkeypatch.setitem(pipeline.COMMANDS, "daily", boom)
+    drive_logger = logging.getLogger("src.drive_sync")
+    try:
+        with caplog.at_level(logging.INFO), pytest.raises(SystemExit):
+            pipeline.run_profiles("daily")
+        assert drive_logger.disabled
+        assert "Profile 1 of 1 failed: RuntimeError" in caplog.text
+        assert "secretname" not in caplog.text
+    finally:
+        drive_logger.disabled = False
+        for handler in logging.getLogger().handlers:
+            handler.removeFilter(pipeline._drop_traceback)
