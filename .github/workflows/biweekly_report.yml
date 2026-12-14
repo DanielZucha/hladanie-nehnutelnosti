@@ -5,6 +5,11 @@ on:
     # Tuesday + Friday at 7:00 UTC = 8:00 CET / 9:00 CEST
     - cron: '0 7 * * 2,5'
   workflow_dispatch:  # manual trigger
+    inputs:
+      only_profiles:
+        description: "Only friends' profiles (skip the main report)"
+        type: boolean
+        default: false
 
 jobs:
   report:
@@ -33,6 +38,7 @@ jobs:
           echo "$RCLONE_CONFIG_B64" | base64 -d > ~/.config/rclone/rclone.conf
 
       - name: Run report pipeline
+        if: ${{ !inputs.only_profiles }}
         env:
           EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
