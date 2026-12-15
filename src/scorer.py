@@ -160,7 +160,8 @@ def score_wishes(row, w: WishesConfig) -> tuple[float, list[str], list[str]]:
 
     # The detail lists only the nearest stops, so a missing tram distance is unknown, not a miss.
     metro, tram = _f(row.get("metro_m")), _f(row.get("tram_m"))
-    if metro is not None and tram is not None and min(metro, tram) > w.transit_within_m:
+    if (w.transit_penalty and metro is not None and tram is not None
+            and min(metro, tram) > w.transit_within_m):
         points -= w.transit_penalty
         misses.append("tramvaj i metro dál než 10 min")
 

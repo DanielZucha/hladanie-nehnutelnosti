@@ -126,6 +126,7 @@ class TestWishes:
         assert score_wishes({"location": "Na Lysině, Podolí, Praha", "elevator": "ano", "outdoor": "balkon"}, w) \
             == (5.0, [], ["balkon"])
         assert score_wishes({"location": "Krč, Praha", "elevator": "ne"}, w) == (-25.0, ["jiná čtvrť", "bez výtahu"], [])
+        assert score_wishes({"metro_m": "1200", "tram_m": "900"}, w.model_copy(update={"transit_penalty": 0}))[1] == []
         assert score_wishes({"condition": "Před rekonstrukcí"}, w) == (0.0, [], ["stav: před rekonstrukcí"])
         assert score_wishes({"location": "Krč, Praha", "elevator": "ne", "outdoor": "balkon"}, self.W) == (0.0, [], [])
 
