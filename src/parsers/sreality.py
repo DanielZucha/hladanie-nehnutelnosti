@@ -159,7 +159,12 @@ def parse_detail(result: dict) -> dict:
     transport = ((result.get("labels_extended") or {}).get("transport") or {}).get("data") or []
     trams = [t["distance"] for t in transport
              if str(t.get("name", "")).startswith("tram") and t.get("distance") is not None]
+    lift = name("elevator").lower()
+    outdoor = [cz for key, cz in (("balcony", "balkon"), ("terrace", "terasa"), ("loggia", "lodžie"))
+               if result.get(key) is True]
     return {
+        "elevator": lift if lift in ("ano", "ne") else "",
+        "outdoor": ", ".join(outdoor),
         "floor": result.get("floor_number"),
         "floors_total": result.get("floors"),
         "condition": name("building_condition"),

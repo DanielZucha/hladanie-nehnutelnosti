@@ -160,6 +160,7 @@ _DETAIL = {
     "building_condition": {"name": "Po rekonstrukci", "value": 9},
     "building_type": {"name": "Cihlová", "value": 2},
     "ownership": {"name": "Osobní", "value": 1},
+    "elevator": {"name": "Ano", "value": 1}, "balcony": True, "terrace": False, "loggia": True,
     "advert_description": "Byt ve zvýšeném přízemí cihlového domu.",
     "labels_extended": {"transport": {"data": [
         {"name": "bus_public_transport", "distance": 184.0},
@@ -175,11 +176,14 @@ class TestDetail:
         assert (d["condition"], d["ownership"], d["building_type"]) == ("Po rekonstrukci", "Osobní", "Cihlová")
         assert d["tram_m"] == 317.0
         assert d["raised_ground_floor"] is True
+        assert (d["elevator"], d["outdoor"]) == ("ano", "balkon, lodžie")
 
     def test_parse_sparse(self):
         d = sreality.parse_detail({})
         assert d["floor"] is None and d["tram_m"] is None and d["condition"] == ""
         assert d["raised_ground_floor"] is False
+        assert (d["elevator"], d["outdoor"]) == ("", "")
+        assert sreality.parse_detail({"elevator": {"name": "- nezadáno", "value": 0}})["elevator"] == ""
 
     def test_profile_search_params(self):
         cfg = SearchConfig(sreality_district_ids="5006,5007", ownership="1", max_area_sqm=70, min_area_sqm=0,

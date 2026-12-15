@@ -138,15 +138,30 @@ def score_wishes(row, w: WishesConfig) -> tuple[float, list[str], list[str]]:
     condition = str(row.get("condition") or "").strip()
     if condition.lower() in _BAD_CONDITIONS:
         points -= w.bad_condition_penalty
-        misses.append(f"stav: {condition.lower()}")
+        (misses if w.bad_condition_is_miss else notes).append(f"stav: {condition.lower()}")
 
     if "panel" in str(row.get("building_type") or "").lower():
         points -= w.panel_penalty
         misses.append("panelový dům")
 
+    location = str(row.get("location") or "").lower()
+    if w.neighbourhoods and location and not any(n.lower() in location for n in w.neighbourhoods):
+        points -= w.other_neighbourhood_penalty
+        misses.append("jiná čtvrť")
+
+    if w.no_lift_penalty and str(row.get("elevator") or "").strip().lower() == "ne":
+        points -= w.no_lift_penalty
+        misses.append("bez výtahu")
+
+    outdoor = str(row.get("outdoor") or "").strip()
+    if w.outdoor_bonus and outdoor and outdoor.lower() != "nan":
+        points += w.outdoor_bonus
+        notes.append(outdoor)
+
     # The detail lists only the nearest stops, so a missing tram distance is unknown, not a miss.
     metro, tram = _f(row.get("metro_m")), _f(row.get("tram_m"))
-    if metro is not None and tram is not None and min(metro, tram) > w.transit_within_m:
+    if (w.transit_penalty and metro is not None and tram is not None
+            and min(metro, tram) > w.transit_within_m):
         points -= w.transit_penalty
         misses.append("tramvaj i metro dál než 10 min")
 

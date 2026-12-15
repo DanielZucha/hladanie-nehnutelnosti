@@ -118,6 +118,18 @@ class TestWishes:
         assert self._score(park_m="300", shop_m="200")[0] == 10.0
         assert self._score(park_m="900", shop_m="600")[0] == 0.0
 
+    def test_second_profile_wishes(self):
+        from src.config import WishesConfig
+        from src.scorer import score_wishes
+        w = WishesConfig(neighbourhoods=["Podolí", "Nusle"], other_neighbourhood_penalty=10, no_lift_penalty=15,
+                         outdoor_bonus=5, bad_condition_penalty=0, bad_condition_is_miss=False)
+        assert score_wishes({"location": "Na Lysině, Podolí, Praha", "elevator": "ano", "outdoor": "balkon"}, w) \
+            == (5.0, [], ["balkon"])
+        assert score_wishes({"location": "Krč, Praha", "elevator": "ne"}, w) == (-25.0, ["jiná čtvrť", "bez výtahu"], [])
+        assert score_wishes({"metro_m": "1200", "tram_m": "900"}, w.model_copy(update={"transit_penalty": 0}))[1] == []
+        assert score_wishes({"condition": "Před rekonstrukcí"}, w) == (0.0, [], ["stav: před rekonstrukcí"])
+        assert score_wishes({"location": "Krč, Praha", "elevator": "ne", "outdoor": "balkon"}, self.W) == (0.0, [], [])
+
     def test_floor_notes_do_not_change_score(self):
         assert self._score(floor="1", floors_total="5") == (0.0, [], ["přízemí"])
         assert self._score(floor="1", floors_total="5", raised_ground_floor="True")[2] == ["zvýšené přízemí"]

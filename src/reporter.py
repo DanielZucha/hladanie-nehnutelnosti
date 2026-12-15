@@ -198,7 +198,7 @@ def generate_report_html(
             </a>
         </div>""" if share_link else ""
     score_text = (
-        "cenu za m² a vaše přání (pěší dostupnost, stav, typ domu, MHD, park, obchod)"
+        "cenu za m² a vaše přání"
         if wishes else _weights_text(weights)
     )
 

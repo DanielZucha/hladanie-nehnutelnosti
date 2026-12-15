@@ -2,6 +2,7 @@
 
 import base64
 import logging
+import os
 import re
 import sys
 from datetime import date, datetime, timedelta
@@ -311,7 +312,10 @@ def run_profiles(command: str) -> None:
     _hide_names_in_logs()
     failed = 0
     paths = sorted(Path(PROFILES_DIR).glob("*.yaml"))
+    only = os.environ.get("PROFILE_NUMBER", "").strip()  # manual test of one profile, by its position
     for number, path in enumerate(paths, 1):  # numbers, not names: run logs are public
+        if only and only != str(number):
+            continue
         try:
             COMMANDS[command](str(path))
         except (Exception, SystemExit) as exc:
