@@ -1,5 +1,7 @@
 """Tests for the sreality v1 search API client."""
 
+import re
+
 import pytest
 import requests
 import responses
@@ -45,6 +47,11 @@ class TestEstateToRecord:
         assert rec.distance_to_train_km == 1.058
         assert rec.url.endswith("/detail/prodej/byt/4+kk/praha-hlubocepy/778305612")
         assert rec.source == "sreality"
+        assert rec.image_url == ""
+
+    def test_first_image(self):
+        rec = sreality.estate_to_record(_estate(advert_images=["//d18-a.sdn.cz/a/1.jpeg", "//d18-a.sdn.cz/a/2.jpeg"]))
+        assert rec.image_url == "https://d18-a.sdn.cz/a/1.jpeg"
 
     def test_house_has_no_disposition(self):
         rec = sreality.estate_to_record(_estate(
@@ -145,3 +152,59 @@ def test_id_stable_when_slug_changes():
     est = _estate()
     est["locality"] = {**est["locality"], "citypart_seo_name": "hlubocepy-ondrakove"}
     assert sreality.estate_to_record(est).property_id == a.property_id
+
+
+DETAIL_URL = f"{sreality.SREALITY_API_BASE}/estates"
+_DETAIL = {
+    "floor_number": 3, "floors": 5,
+    "building_condition": {"name": "Po rekonstrukci", "value": 9},
+    "building_type": {"name": "Cihlová", "value": 2},
+    "ownership": {"name": "Osobní", "value": 1},
+    "advert_description": "Byt ve zvýšeném přízemí cihlového domu.",
+    "labels_extended": {"transport": {"data": [
+        {"name": "bus_public_transport", "distance": 184.0},
+        {"name": "tram", "distance": 317.0}, {"name": "tram_2", "distance": 346.0},
+    ]}},
+}
+
+
+class TestDetail:
+    def test_parse(self):
+        d = sreality.parse_detail(_DETAIL)
+        assert (d["floor"], d["floors_total"]) == (3, 5)
+        assert (d["condition"], d["ownership"], d["building_type"]) == ("Po rekonstrukci", "Osobní", "Cihlová")
+        assert d["tram_m"] == 317.0
+        assert d["raised_ground_floor"] is True
+
+    def test_parse_sparse(self):
+        d = sreality.parse_detail({})
+        assert d["floor"] is None and d["tram_m"] is None and d["condition"] == ""
+        assert d["raised_ground_floor"] is False
+
+    def test_profile_search_params(self):
+        cfg = SearchConfig(sreality_district_ids="5006,5007", ownership="1", max_area_sqm=70, min_area_sqm=0,
+                           price_min_czk=0, price_max_czk=9_000_000, price_margin_pct=5, building_types="")
+        p = sreality.search_params(cfg)
+        assert p["locality_district_id"] == "5006,5007" and p["ownership"] == "1"
+        assert p["usable_area_to"] == 70 and p["price_to"] == 9_450_000
+        assert not {"price_from", "usable_area_from", "building_type"} & set(p)
+
+    @responses.activate
+    def test_add_details_fills_and_skips_failures(self):
+        responses.get(f"{DETAIL_URL}/1", json={"result": _DETAIL})
+        responses.get(f"{DETAIL_URL}/2", status=500)
+        recs = [sreality.estate_to_record(_estate(hash_id=h)) for h in (1, 2)]
+        assert sreality.add_details(requests.Session(), recs, delay_range=(0, 0)) == 1
+        assert recs[0].floor == 3 and recs[0].condition == "Po rekonstrukci"
+        assert recs[1].floor is None
+
+    @responses.activate
+    def test_add_details_stops_when_blocked(self):
+        responses.get(re.compile(f"{DETAIL_URL}/\\d+"), status=403)
+        recs = [sreality.estate_to_record(_estate(hash_id=h)) for h in range(1, 8)]
+        assert sreality.add_details(requests.Session(), recs, delay_range=(0, 0)) == 0
+        assert len(responses.calls) == 3
+
+    def test_search_distances(self):
+        rec = sreality.estate_to_record(_estate(poi_metro_distance=834, poi_shop_distance=812, poi_small_shop_distance=163))
+        assert (rec.metro_m, rec.shop_m) == (834, 163)

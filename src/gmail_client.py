@@ -123,7 +123,7 @@ def send_html_email(
         server.login(email_address, app_password)
         server.send_message(msg)
 
-    logger.info("Report email sent to %s", ", ".join(to))
+    logger.info("Report email sent to %d recipients", len(to))  # never addresses: run logs are public
 
 
 def _extract_html_body(msg: email.message.Message) -> Optional[str]:

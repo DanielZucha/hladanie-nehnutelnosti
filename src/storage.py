@@ -38,9 +38,26 @@ class PropertyRecord:
     composite_score: Optional[float] = None
     enrichment_status: str = "pending"  # pending / done / partial / email_only
     notes: str = ""  # manual notes column
+    # Filled for profiles with fetch_details (sreality detail) and from the search answer.
+    floor: Optional[float] = None  # sreality floor_number
+    floors_total: Optional[float] = None
+    condition: str = ""  # "Po rekonstrukci", "Velmi dobrý", "Před rekonstrukcí", ...
+    ownership: str = ""
+    metro_m: Optional[float] = None
+    tram_m: Optional[float] = None
+    shop_m: Optional[float] = None
+    park_m: Optional[float] = None  # to the nearest park on data/parks_praha.csv
+    raised_ground_floor: Optional[bool] = None  # description says "zvýšené přízemí"
+    image_url: str = ""  # first listing photo; sreality links need a size parameter (reporter adds it)
 
 
 SCHEMA_COLUMNS = [f.name for f in fields(PropertyRecord)]
+
+# Columns added after a listing was first stored: an empty cell is filled when a later run knows the value.
+BACKFILL_COLUMNS = [
+    "image_url", "floor", "floors_total", "condition", "ownership", "building_type",
+    "metro_m", "tram_m", "shop_m", "park_m", "raised_ground_floor",
+]
 
 
 def generate_property_id(source: str, url: str) -> str:
@@ -124,6 +141,9 @@ def deduplicate_and_merge(
                     row["last_updated"]
                 )
                 updated_count += 1
+            for col in BACKFILL_COLUMNS:
+                if str(old_row[col]) in ("", "nan", "None") and not pd.isna(row[col]) and str(row[col]) != "":
+                    existing.loc[existing["property_id"] == pid, col] = str(row[col])
         else:
             rows_to_append.append(row)
             new_count += 1

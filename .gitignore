@@ -31,3 +31,8 @@ tests/fixtures/
 .coverage
 data/shortlist.csv
 data/market_analysis.*
+
+# Friends' profiles (kept on Drive) and local report previews
+profiles/
+data/last_report*.txt
+data/preview_*.html

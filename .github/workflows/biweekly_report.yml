@@ -5,11 +5,16 @@ on:
     # Tuesday + Friday at 7:00 UTC = 8:00 CET / 9:00 CEST
     - cron: '0 7 * * 2,5'
   workflow_dispatch:  # manual trigger
+    inputs:
+      only_profiles:
+        description: "Only friends' profiles (skip the main report)"
+        type: boolean
+        default: false
 
 jobs:
   report:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
 
     steps:
       - uses: actions/checkout@v4
@@ -33,8 +38,17 @@ jobs:
           echo "$RCLONE_CONFIG_B64" | base64 -d > ~/.config/rclone/rclone.conf
 
       - name: Run report pipeline
+        if: ${{ !inputs.only_profiles }}
         env:
           EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
           REPORT_RECIPIENTS: ${{ secrets.REPORT_RECIPIENTS }}
         run: python -m src.pipeline report-all
+
+      - name: Run friends' profiles
+        # Profile files live in the Drive folder "profiles" (rules, scoring, recipients): this repository is public.
+        if: ${{ !cancelled() }}
+        env:
+          EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
+          EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
+        run: python -m src.pipeline profiles report-all

@@ -181,3 +181,32 @@ class TestFilterMaster:
         df = pd.DataFrame([_row(url="a"), _row(url="b", size_sqm="50"), _row(url="c")])
         out = filter_master(df, CFG)
         assert list(out["url"]) == ["a", "c"] and list(out.index) == [0, 1]
+
+
+class TestProfileRules:
+    """Optional rules used by friends' profiles."""
+
+    CFG = SearchConfig(
+        districts=["Praha 6", "Praha 7"], max_area_sqm=70, min_area_sqm=0, min_rooms=2,
+        price_min_czk=0, price_max_czk=9_000_000, price_margin_pct=5, allow_panel=True,
+    )
+
+    def _ok(self, **kw) -> PropertyRecord:
+        return _rec(**{"size_category": "2+kk", "size_sqm": 55.0, "price_total": 8_000_000,
+                       "district": "Praha 6", "location": "Břevnov, Praha", **kw})
+
+    def test_passes(self):
+        assert passes_rules(self._ok(), self.CFG)
+
+    def test_other_district_fails(self):
+        assert not passes_rules(self._ok(district="Praha 5"), self.CFG)
+
+    def test_too_large_fails(self):
+        assert not passes_rules(self._ok(size_sqm=71.0), self.CFG)
+
+    def test_panel_allowed(self):
+        assert passes_rules(self._ok(building_type="Panelová"), self.CFG)
+
+    def test_price_margin(self):
+        assert passes_rules(self._ok(price_total=9_450_000), self.CFG)
+        assert not passes_rules(self._ok(price_total=9_450_001), self.CFG)

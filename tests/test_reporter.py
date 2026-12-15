@@ -30,6 +30,14 @@ def test_sections_and_weights():
     assert "zeleň" not in html.lower()
 
 
+def test_photo_thumbnail():
+    picks = _picks(2)
+    picks["image_url"] = ["https://d18-a.sdn.cz/a/1.jpeg", ""]
+    html = generate_report_html({"top_composite": picks}, total_count=2, new_count=2, weights=WEIGHTS)
+    assert html.count("<img") == 2  # one photo + the scatter plot
+    assert 'src="https://d18-a.sdn.cz/a/1.jpeg?fl=res,400,300,3|shr,,20|jpg,90"' in html
+
+
 def test_scatter_png_with_na_sizes():
     df = _picks(3)
     df.loc[0, "size_sqm"] = ""
@@ -39,3 +47,19 @@ def test_scatter_png_with_na_sizes():
 
 def test_scatter_empty():
     assert generate_scatter_plot(_picks(0).reindex(columns=_picks(1).columns), set())[:4] == b"\x89PNG"
+
+
+def test_wish_report_sections_and_misses():
+    picks = _picks(2)
+    picks["floor"], picks["floors_total"], picks["condition"] = ["3", "1"], ["5", "5"], ["Po rekonstrukci", ""]
+    picks["wish_misses"], picks["wish_notes"] = ["", "panelový dům; nad rozpočet"], ["ÚVN 300 m", "přízemí"]
+    html = generate_report_html(
+        {"matches_all": picks.head(1), "worth_considering": picks.tail(1)},
+        total_count=2, new_count=2, weights=WEIGHTS, wishes=True,
+    )
+    assert "Splňuje vše" in html and "Ke zvážení" in html
+    assert "3. podlaží z 5, po rekonstrukci" in html
+    assert "Nesplňuje: panelový dům, nad rozpočet" in html
+    assert "ÚVN 300 m" in html
+    assert "Google Drive" not in html  # no share link given
+    assert "dopravní dostupnost (25 %)" not in html

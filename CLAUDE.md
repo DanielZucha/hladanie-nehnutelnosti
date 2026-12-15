@@ -10,6 +10,16 @@ in location/district; a Prague listing without it is dropped, accepted). Score a
 report re-apply the rules and purge failing rows from the master CSV.
 Scores listings, syncs CSV to Google Drive, and emails Czech-language reports.
 
+**Friends' profiles** (since 2026-12-13): one config file per person with their own rules,
+scoring, recipients and master CSV. The files live in the Drive folder `profiles/`, not in
+this public repository; `python -m src.pipeline profiles <daily|report-all|preview>` runs
+them all after the owner's run. Profiles are sreality-only (`sources: [sreality]`) and never
+fall back to `REPORT_RECIPIENTS`. A profile with `scoring.wishes` uses musts and wishes:
+musts (`search:`) remove a listing, wishes only move the score and are listed as misses;
+the report then has "Splňuje vše" and "Ke zvážení" (1-2 misses). `fetch_details: true`
+adds one sreality detail request per new listing (floor, condition, tram distance).
+`python -m src.pipeline preview <config>` writes `data/preview_<name>.html` and sends nothing.
+
 ## Tech Stack
 - **Language**: Python 3.12
 - **Email**: IMAP/SMTP with Gmail App Passwords (no GCP)
@@ -44,6 +54,8 @@ Listings first seen after the last sent report. The send date lives in Drive `la
 - [ ] Verify Fri 27 Nov report shows only listings first seen 26-27 Nov
 - [ ] Check run logs for a real iDNES alert parsing to > 0 listings
 - [ ] Verify first report after 2026-12-05: no house, no non-Prague, no price outside 9-13.5M
+- [ ] First friend's profile: upload to Drive `profiles/`, test report to Daniel only, then add the friend's address
+- [ ] Second friend's criteria still to come
 - [ ] Narrow or cancel iDNES/ceskereality watchers to Prague apartments 9-13.5M (code drops the rest anyway)
 
 ## Key Files
@@ -54,7 +66,8 @@ Listings first seen after the last sent report. The send date lives in Drive `la
 | `src/parsers/sreality.py` | Sreality v1 search API client |
 | `src/parsers/idnes.py` | iDNES email + detail page parser |
 | `src/region_filter.py` | Hard rules for every source + `filter_master` re-filter of stored rows |
-| `src/scorer.py` | Weighted scoring + categorized picks |
+| `src/scorer.py` | Weighted scoring + categorized picks; `score_wishes` + `identify_wish_picks` for profiles |
+| `src/geo.py`, `data/parks_praha.csv` | Distance helpers; hand-made park list (approximate centres and radii) |
 | `src/reporter.py` | Czech HTML report + scatter plot |
 | `src/market_analysis.py` | One-time peer-group z-score analysis (not in daily flow; still reads removed greenery columns) |
 | `.github/workflows/*.yml` | Daily + Tue/Fri runs; keepalive job in daily |
@@ -93,3 +106,10 @@ Listings first seen after the last sent report. The send date lives in Drive `la
 - Area narrowed to Prague city, apartments, 9.0-13.5M; corridor, train rule, houses, geocoding and station snapshot removed
 - sreality: one apartment query, region 10 only (253 listings, 0 region drops)
 - Master purged 595 -> 301 rows (152 houses, 121 price, 21 region); backup `master_v2_pre_prague.csv` on Drive
+
+### 2026-12-13: Photos, friends' profiles, musts and wishes
+- Report rows show the first listing photo (sreality search answer, iDNES `og:image`); sreality image links need a size parameter
+- Profiles: per-person config on Drive, run by `profiles <command>`; friends' names and criteria stay out of this public repository
+- Wishes replace hard filters for soft criteria; floor (ground/top) is a note only, by Daniel's decision
+- Local Python: Anaconda is gone; `.venv` rebuilt with uv (`~/.local/bin/uv`), tests via `.venv/bin/python -m pytest`
+

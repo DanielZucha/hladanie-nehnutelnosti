@@ -101,3 +101,84 @@ class TestReadRulePassing:
         monkeypatch.setattr(pipeline, "load_config", lambda path: cfg)
         pipeline.run_score()
         assert read_master(cfg.data.master_csv).empty
+
+
+class TestProfileConfig:
+    def _write(self, tmp_path, text: str):
+        path = tmp_path / "p.yaml"
+        path.write_text(text)
+        return path
+
+    def test_friend_profile_ignores_owner_recipients(self, tmp_path, monkeypatch):
+        from src.config import load_config
+        monkeypatch.setenv("REPORT_RECIPIENTS", "owner@example.com")
+        cfg = load_config(self._write(tmp_path, "sources: [sreality]\n"))
+        assert cfg.email.report_recipients == []
+        assert cfg.sources == ["sreality"]
+
+    def test_owner_config_takes_env_recipients(self, tmp_path, monkeypatch):
+        from src.config import load_config
+        monkeypatch.setenv("REPORT_RECIPIENTS", "a@example.com, b@example.com")
+        cfg = load_config(self._write(tmp_path, "email:\n  recipients_from_env: true\n"))
+        assert cfg.email.report_recipients == ["a@example.com", "b@example.com"]
+
+    def test_repo_config_keeps_env_recipients(self, monkeypatch):
+        from src.config import load_config
+        monkeypatch.setenv("REPORT_RECIPIENTS", "a@example.com")
+        assert load_config("config.yaml").email.report_recipients == ["a@example.com"]
+
+    def test_wishes_budget_defaults_to_price_max(self, tmp_path):
+        from src.config import load_config
+        cfg = load_config(self._write(tmp_path, "search:\n  price_max_czk: 9000000\nscoring:\n  wishes: {}\n"))
+        assert cfg.scoring.wishes.budget_czk == 9_000_000
+
+    def test_ingest_runs_only_listed_sources(self, tmp_path, monkeypatch):
+        from src import pipeline
+        from src.config import AppConfig
+        ran = []
+        monkeypatch.setattr(pipeline, "load_config", lambda path: AppConfig(sources=["sreality"]))
+        monkeypatch.setattr(pipeline, "run_parse", lambda path: ran.append("email"))
+        monkeypatch.setattr(pipeline, "run_scrape", lambda path: ran.append("sreality"))
+        assert pipeline._ingest("x") == [] and ran == ["sreality"]
+
+    def test_backfill_fills_blank_cells_only(self):
+        import pandas as pd
+        from src.storage import SCHEMA_COLUMNS, PropertyRecord, deduplicate_and_merge
+        old = pd.DataFrame([{**{c: "" for c in SCHEMA_COLUMNS}, "property_id": "a", "price_total": "5", "condition": "Dobrý"}])
+        new = PropertyRecord(property_id="a", price_total=5, condition="Špatný", floor=3, image_url="https://x/1.jpg")
+        merged, added, updated = deduplicate_and_merge(old, [new])
+        row = merged.iloc[0]
+        assert (added, updated) == (0, 0)
+        assert (row["condition"], row["floor"], row["image_url"]) == ("Dobrý", "3", "https://x/1.jpg")
+
+
+def test_profiles_hide_names_in_logs(monkeypatch, tmp_path, caplog):
+    """A failing profile logs its number and error type only: no Drive path, no traceback."""
+    import logging
+
+    import pytest
+
+    from src import pipeline
+    from src.config import AppConfig
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "profiles").mkdir()
+    (tmp_path / "profiles" / "secretname.yaml").write_text("x: 1\n")
+    monkeypatch.setattr(pipeline, "load_config", lambda *a: AppConfig())
+    monkeypatch.setattr(pipeline, "download_folder", lambda *a: True)
+
+    def boom(path):
+        raise RuntimeError("rclone copyto Home Search/secretname failed")
+
+    monkeypatch.setitem(pipeline.COMMANDS, "daily", boom)
+    drive_logger = logging.getLogger("src.drive_sync")
+    try:
+        with caplog.at_level(logging.INFO), pytest.raises(SystemExit):
+            pipeline.run_profiles("daily")
+        assert drive_logger.disabled
+        assert "Profile 1 of 1 failed: RuntimeError" in caplog.text
+        assert "secretname" not in caplog.text
+    finally:
+        drive_logger.disabled = False
+        for handler in logging.getLogger().handlers:
+            handler.removeFilter(pipeline._drop_traceback)
