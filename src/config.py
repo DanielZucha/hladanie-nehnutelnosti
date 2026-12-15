@@ -67,6 +67,11 @@ class WishesConfig(BaseModel):
     park_bonus: float = 5
     shop_within_m: float = 500
     shop_bonus: float = 5
+    bad_condition_is_miss: bool = True  # False: shown as a note only (fine when the price fits)
+    neighbourhoods: list[str] = []  # preferred parts of town, matched in the listing's location text
+    other_neighbourhood_penalty: float = 0  # elsewhere: these points off and a miss
+    no_lift_penalty: float = 0  # > 0: a building without a lift loses these points and counts as a miss
+    outdoor_bonus: float = 0  # balcony, terrace or loggia
     max_misses: int = 2  # listings with more misses are not shown
 
 

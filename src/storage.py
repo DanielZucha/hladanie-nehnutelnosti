@@ -48,6 +48,8 @@ class PropertyRecord:
     shop_m: Optional[float] = None
     park_m: Optional[float] = None  # to the nearest park on data/parks_praha.csv
     raised_ground_floor: Optional[bool] = None  # description says "zvýšené přízemí"
+    elevator: str = ""  # "ano", "ne" or "" (agent did not say)
+    outdoor: str = ""  # "balkon, terasa, lodžie" as listed; "" = none or unknown
     image_url: str = ""  # first listing photo; sreality links need a size parameter (reporter adds it)
 
 
@@ -57,6 +59,7 @@ SCHEMA_COLUMNS = [f.name for f in fields(PropertyRecord)]
 BACKFILL_COLUMNS = [
     "image_url", "floor", "floors_total", "condition", "ownership", "building_type",
     "metro_m", "tram_m", "shop_m", "park_m", "raised_ground_floor",
+    "elevator", "outdoor",
 ]
 
 
