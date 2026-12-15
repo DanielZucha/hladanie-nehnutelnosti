@@ -10,6 +10,10 @@ on:
         description: "Only friends' profiles (skip the main report)"
         type: boolean
         default: false
+      profile_number:
+        description: "Only this profile (1 = first by file name); empty = all"
+        type: string
+        default: ""
 
 jobs:
   report:
@@ -51,4 +55,5 @@ jobs:
         env:
           EMAIL_ADDRESS: ${{ secrets.EMAIL_ADDRESS }}
           EMAIL_APP_PASSWORD: ${{ secrets.EMAIL_APP_PASSWORD }}
+          PROFILE_NUMBER: ${{ inputs.profile_number }}
         run: python -m src.pipeline profiles report-all

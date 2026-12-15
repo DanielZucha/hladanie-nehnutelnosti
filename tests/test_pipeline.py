@@ -182,3 +182,22 @@ def test_profiles_hide_names_in_logs(monkeypatch, tmp_path, caplog):
         drive_logger.disabled = False
         for handler in logging.getLogger().handlers:
             handler.removeFilter(pipeline._drop_traceback)
+
+
+def test_profiles_single_number(monkeypatch, tmp_path):
+    """PROFILE_NUMBER runs only the profile at that position (sorted by file name)."""
+    from src import pipeline
+    from src.config import AppConfig
+
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "profiles").mkdir()
+    for name in ("a", "b"):
+        (tmp_path / "profiles" / f"{name}.yaml").write_text("x: 1\n")
+    monkeypatch.setattr(pipeline, "load_config", lambda *a: AppConfig())
+    monkeypatch.setattr(pipeline, "download_folder", lambda *a: True)
+    monkeypatch.setattr(pipeline, "_hide_names_in_logs", lambda: None)
+    ran = []
+    monkeypatch.setitem(pipeline.COMMANDS, "daily", ran.append)
+    monkeypatch.setenv("PROFILE_NUMBER", "2")
+    pipeline.run_profiles("daily")
+    assert ran == ["profiles/b.yaml"]
